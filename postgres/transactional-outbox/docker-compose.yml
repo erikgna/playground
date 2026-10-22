@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: pg-outbox
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: loja
+    ports:
+      - "5438:5432"
+    volumes:
+      - ./sql:/sql
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    container_name: rmq-outbox
+    user: rabbitmq
+    ports:
+      - "5674:5672"
+      - "15674:15672"

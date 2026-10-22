@@ -1,0 +1,12 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: pg-retries
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: loja
+    ports:
+      - "5437:5432"
+    volumes:
+      - ./sql:/sql

@@ -1,0 +1,12 @@
+{
+  "name": "notificacoes-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node api.js"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "pg": "^8.16.3"
+  }
+}

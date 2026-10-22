@@ -1,0 +1,9 @@
+{
+  "name": "postgres-transactional-outbox",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "pg": "^8.16.3"
+  }
+}

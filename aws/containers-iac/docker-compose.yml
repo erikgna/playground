@@ -1,0 +1,94 @@
+x-app: &app
+  build: ./app
+  image: notif:alpine
+  read_only: true
+  restart: unless-stopped
+  environment: &ambiente
+    PGHOST: postgres
+    PGUSER: postgres
+    PGPASSWORD: postgres
+    PGDATABASE: notificacoes
+    AMQP_HOST: rabbitmq
+    AMQP_USER: guest
+    AMQP_PASSWORD: guest
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: iac-pg
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: notificacoes
+    ports:
+      - "5440:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    container_name: iac-rmq
+    ports:
+      - "5676:5672"
+      - "15676:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    <<: *app
+    container_name: iac-migrate
+    restart: "no"
+    command: ["node", "migrate.js"]
+    environment:
+      <<: *ambiente
+      SERVICO: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    container_name: iac-api
+    environment:
+      <<: *ambiente
+      SERVICO: api
+    ports:
+      - "3100:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  dispatcher:
+    <<: *app
+    container_name: iac-dispatcher
+    command: ["node", "dispatcher.js"]
+    environment:
+      <<: *ambiente
+      SERVICO: dispatcher
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    container_name: iac-worker
+    command: ["node", "worker.js"]
+    environment:
+      <<: *ambiente
+      SERVICO: worker
+      ATRASO_PROVEDOR_MS: ${ATRASO_PROVEDOR_MS:-0}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy

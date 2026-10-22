@@ -1,0 +1,8 @@
+{
+  "name": "rabbitmq-ack-retry-dlq",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "amqplib": "^0.10.9"
+  }
+}
