@@ -1,0 +1,162 @@
+<!doctype html>
+<!--
+  Laboratório de neuroevolução. A lógica está em src/viz.ts, empacotada em
+  bundle.js pelo comando `npm run viz`. Basta abrir este arquivo no navegador;
+  não precisa de servidor.
+
+  Os ids dos campos de configuração são os mesmos nomes usados em src/viz.ts
+  (interface Settings). Mudou um id aqui? Mude lá também.
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neuroevolução Flappy</title>
+    <style>
+      /* Cores como variáveis CSS: viz.ts as lê para desenhar nos canvas. */
+      :root {
+        --bg: #f6f7f9; --panel: #ffffff; --ink: #1d232b; --muted: #5b6573; --grid: #e3e6ea;
+        --sky: #dbeefc; --pipe: #3f8f4a; --bird: #e8a317; --bird-faint: rgba(232, 163, 23, 0.25);
+        --sense: #c0392b; --pos: #2f7de1; --neg: #d9534f; --warn: #a15c00;
+      }
+      /* Tema escuro, se o sistema operacional estiver em modo escuro. */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12151a; --panel: #1b2027; --ink: #e6e9ee; --muted: #9aa4b2; --grid: #2a313b;
+          --sky: #1d2a38; --pipe: #4caf5a; --bird: #f2b632; --bird-faint: rgba(242, 182, 50, 0.22);
+          --sense: #ff6b5b; --pos: #5a9cf0; --neg: #f07067; --warn: #f0b45a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+      main { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: flex-start; }
+      .stage { width: min(400px, 100%); }
+      canvas#game { width: 100%; height: auto; border-radius: 8px; display: block; }
+      .panel { background: var(--panel); border-radius: 8px; padding: 16px; width: min(360px, 100%); }
+      h1 { font-size: 16px; margin: 0 0 8px; }
+      h2 { font-size: 13px; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+      h2:first-child { margin-top: 0; }
+      label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; color: var(--muted); }
+      label span { display: flex; align-items: center; gap: 6px; }
+      output { min-width: 34px; text-align: right; font: 12px ui-monospace, monospace; color: var(--ink); }
+      input, select, button { font: inherit; }
+      input[type=number] { width: 70px; }
+      input[type=range] { width: 130px; }
+      button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--muted); background: transparent; color: var(--ink); cursor: pointer; }
+      button:hover { border-color: var(--ink); }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+      pre { margin: 0; white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; }
+      canvas.viz { width: 100%; height: auto; display: block; }
+      p.hint, details { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+      details summary { cursor: pointer; color: var(--ink); font-size: 13px; }
+      details p { margin: 6px 0; }
+      #pending { color: var(--warn); font-size: 12px; margin: 6px 0; }
+      #status { min-height: 1.4em; font-size: 12px; margin-top: 10px; }
+      kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--muted); border-radius: 3px; padding: 0 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <!-- Coluna 1: o jogo e os controles de tempo. -->
+      <section class="stage">
+        <!-- 400x600 px, mesmo tamanho de DEFAULT_GAME em src/game.ts. -->
+        <canvas id="game" width="400" height="600"></canvas>
+        <div class="row">
+          <button id="pause">pausar</button>
+          <button id="step" title="avança 1 frame (tecla .)">+1 frame</button>
+          <button id="skip" title="roda até a geração acabar (tecla n)">pular geração</button>
+          <button id="watch">assistir o campeão</button>
+        </div>
+        <!-- Frames de jogo simulados por quadro de tela. 1 = velocidade normal (~60 frames/s). -->
+        <label>velocidade <span><input id="speed" type="range" min="1" max="300" value="1" /><output id="speed-out"></output></span></label>
+        <label>turbo (o mais rápido possível) <input id="turbo" type="checkbox" /></label>
+        <p class="hint">Atalhos: <kbd>espaço</kbd> pausa, <kbd>.</kbd> avança 1 frame, <kbd>n</kbd> pula a geração.</p>
+        <p id="status"></p>
+      </section>
+
+      <!-- Coluna 2: o que está acontecendo. -->
+      <section class="panel">
+        <h1>Neuroevolução ao vivo</h1>
+        <pre id="stats"></pre>
+
+        <h2>Progresso por geração</h2>
+        <canvas id="chart" class="viz" width="328" height="170"></canvas>
+        <p class="hint">
+          Laranja: canos do melhor pássaro no percurso da geração. Cinza: média da população. Azul: em quantos dos 30 percursos de
+          <b>validação</b> (nunca usados no treino) o melhor da geração chega até o fim. Se o laranja vai a 135 e o azul fica
+          baixo, a rede teve sorte com aquele percurso, mas ainda não joga bem em geral.
+        </p>
+
+        <h2>Superfície de decisão</h2>
+        <canvas id="surface" class="viz" width="328" height="200"></canvas>
+        <p class="hint">
+          Mapa de quando a rede em foco bate as asas. Cada célula é uma situação: o vão acima ou abaixo do pássaro (vertical) × a
+          velocidade (horizontal). Azul forte = bate as asas, claro = espera. O círculo vermelho é a situação atual. Faixas
+          horizontais significam que a rede ignora a velocidade (veja o README, §8).
+        </p>
+
+        <h2>Rede em foco</h2>
+        <canvas id="net" class="viz" width="328" height="220"></canvas>
+        <p class="hint">
+          Rede do líder (o pássaro vivo há mais tempo, em destaque) ou do campeão. Linhas = pesos: azul = positivo, vermelho =
+          negativo, espessura = tamanho. Círculos = neurônios; a cor e a intensidade mostram a ativação atual. Entradas: y =
+          altura, vy = velocidade vertical, dx = distância até o cano, dy1/dy2 = distância vertical até o próximo vão e o seguinte.
+        </p>
+      </section>
+
+      <!-- Coluna 3: configurações e salvamento. -->
+      <section class="panel">
+        <h2>Algoritmo genético (vale na próxima geração)</h2>
+        <label>taxa de mutação <span><input id="mutationRate" type="range" min="0" max="1" step="0.05" value="0.2" /><output id="mutationRate-out"></output></span></label>
+        <label>tamanho da mutação <span><input id="mutationStd" type="range" min="0.05" max="2" step="0.05" value="0.5" /><output id="mutationStd-out"></output></span></label>
+        <label>elite (copiados intactos) <input id="elite" type="number" min="0" max="50" value="2" /></label>
+        <label>torneio (1 = sem seleção) <input id="tournament" type="number" min="1" max="20" value="3" /></label>
+        <label>cruzamento <input id="crossover" type="checkbox" checked /></label>
+        <label>percursos por avaliação <input id="episodes" type="number" min="1" max="10" value="2" /></label>
+        <label>aptidão
+          <select id="fitness"><option value="shaped">frames + perto do vão</option><option value="frames">só frames</option></select>
+        </label>
+
+        <h2>Rede e jogo (exigem recomeçar)</h2>
+        <label>população <input id="pop" type="number" min="2" max="500" value="50" /></label>
+        <label>neurônios ocultos (0 = nenhum) <input id="hidden" type="number" min="0" max="32" value="6" /></label>
+        <label>entradas
+          <select id="obs"><option value="full">completas (5)</option><option value="minimal">mínimas (vy, dy1)</option></select>
+        </label>
+        <label>tamanho do vão (px) <span><input id="pipeGap" type="range" min="80" max="250" step="5" value="150" /><output id="pipeGap-out"></output></span></label>
+        <label>gravidade <span><input id="gravity" type="range" min="0.2" max="1.2" step="0.05" value="0.5" /><output id="gravity-out"></output></span></label>
+        <label>velocidade dos canos <span><input id="pipeSpeed" type="range" min="1" max="8" step="0.5" value="3" /><output id="pipeSpeed-out"></output></span></label>
+        <p id="pending" hidden>Há mudanças que só valem depois de recomeçar.</p>
+        <div class="row"><button id="reset">recomeçar com estas configurações</button></div>
+
+        <h2>Salvar e carregar</h2>
+        <div class="row">
+          <button id="export">exportar campeão (.json)</button>
+          <button id="import">importar campeão</button>
+          <button id="clearSaved">apagar sessão salva</button>
+          <input id="importFile" type="file" accept=".json,application/json" hidden />
+        </div>
+        <p class="hint" id="saved">a sessão é salva automaticamente neste navegador</p>
+
+        <details>
+          <summary>O que cada configuração faz</summary>
+          <p><b>Taxa de mutação</b>: chance de cada peso de um filho ser alterado. <b>Tamanho da mutação</b>: o quanto ele muda.
+            Pouca mutação = evolução lenta; muita = os filhos não herdam o que os pais tinham de bom.</p>
+          <p><b>Elite</b>: os melhores passam para a próxima geração sem mudança, então o melhor nunca se perde.</p>
+          <p><b>Torneio</b>: para escolher cada pai, sorteia k pássaros e pega o melhor. k maior = só os muito bons se reproduzem.
+            Com 1, os pais são sorteados ao acaso e a evolução não sai do lugar.</p>
+          <p><b>Cruzamento</b>: o filho mistura os pesos de dois pais.</p>
+          <p><b>Percursos por avaliação</b>: cada pássaro joga o percurso que você vê e mais (k − 1) percursos sem desenhar; a nota é a
+            média. Mais percursos = menos sorte na seleção e melhor resultado em percursos novos, mas cada virada de geração demora
+            mais.</p>
+          <p><b>Aptidão</b>: "frames + perto do vão" também premia quem morreu perto do vão, o que ajuda nas primeiras gerações.</p>
+          <p><b>Entradas</b>: o que a rede enxerga. As mínimas costumam evoluir mais rápido (README, §6).</p>
+          <p><b>Vão, gravidade, velocidade</b>: mudam a física. Vão menor e canos mais rápidos deixam o jogo mais difícil.</p>
+          <p><b>Campeão</b>: a melhor rede até agora, medida em 30 percursos de validação. O número de <b>teste</b> (outros 30
+            percursos) é a medida honesta de quão bem ela joga.</p>
+        </details>
+      </section>
+    </main>
+    <script src="bundle.js"></script>
+  </body>
+</html>
