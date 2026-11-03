@@ -1,0 +1,26 @@
+{
+  "name": "chat-cli",
+  "version": "1.0.0",
+  "description": "Exemplos práticos dos tópicos 1, 2 e 3 do roadmap de AI Engineer",
+  "scripts": {
+    "sampler": "tsx sampler.ts",
+    "tokens": "tsx tokens.ts",
+    "chat": "tsx chat.ts",
+    "extract": "tsx extract.ts",
+    "typecheck": "tsc --noEmit",
+    "tools": "tsx tools.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
