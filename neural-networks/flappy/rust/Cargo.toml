@@ -1,0 +1,13 @@
+[package]
+name = "flappy-nn"
+version = "1.0.0"
+edition = "2021"
+description = "Port em Rust da POC flappy: rede neural do zero, neuroevolução vs gradiente de política"
+
+# Sem dependências, de propósito: igual à versão TypeScript, nada fica escondido.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = true

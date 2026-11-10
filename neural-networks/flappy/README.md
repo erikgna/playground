@@ -23,6 +23,8 @@ npm run reinforce     # 06  abordagem nº 2: gradiente de política (REINFORCE) 
 npm run inspect       # 07  abrir a caixa: pesos, superfície de decisão, onde ela morre
 ```
 
+**Existe também um port em Rust** em [`rust/`](rust/README.md): os mesmos experimentos, sem dependências, com a mesma saída do TS número por número (salvo uma exceção documentada) e 1,5–3,9× mais rápido. `cd rust && cargo run --release -- ga`.
+
 Todo experimento aceita ajustes no formato `--chave=valor` (ex.: `npm run ga -- --hidden=2 --seed=7`). O `--` sozinho é necessário: ele diz ao npm que o resto vai para o script.
 
 **O jeito mais rápido de ver algo:** `npm run viz` e abra `web/index.html` no navegador. Não precisa de servidor: é um arquivo HTML comum. Veja [O visualizador](#o-visualizador) logo abaixo.

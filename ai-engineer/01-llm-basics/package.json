@@ -1,0 +1,20 @@
+{
+  "name": "01-llm-basics",
+  "version": "1.0.0",
+  "description": "Tópico 1 do roadmap de AI Engineer: tokens, janela de contexto e sampling",
+  "type": "module",
+  "scripts": {
+    "sampling": "tsx llm.ts sampling",
+    "tokens": "tsx llm.ts tokens",
+    "chat": "tsx llm.ts chat",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

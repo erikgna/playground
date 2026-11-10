@@ -1,6 +1,6 @@
 # 1. Como LLMs se comportam
 
-Material de estudo do tópico 1 do [ai-engineer-roadmap.md](../ai-engineer-roadmap.md).
+Material de estudo do tópico 1 do [ai-engineer-roadmap.md](ai-engineer-roadmap.md). Exemplo mínimo, em um arquivo: [`01-llm-basics/llm.ts`](01-llm-basics/llm.ts). Versão completa: [`chat-cli`](chat-cli/).
 
 Ao final, você deve conseguir:
 

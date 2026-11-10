@@ -1,0 +1,18 @@
+{
+  "name": "05-context",
+  "version": "1.0.0",
+  "description": "Tópico 5 do roadmap de AI Engineer: contexto, memória e compactação",
+  "type": "module",
+  "scripts": {
+    "start": "tsx context.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

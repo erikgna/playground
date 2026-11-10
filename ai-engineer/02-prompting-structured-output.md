@@ -1,6 +1,6 @@
 # 2. Prompting e Structured Output
 
-Material de estudo do tópico 2 do [ai-engineer-roadmap.md](../ai-engineer-roadmap.md). Pré-requisito: [tópico 1](01-how-llms-behave.md).
+Material de estudo do tópico 2 do [ai-engineer-roadmap.md](ai-engineer-roadmap.md). Pré-requisito: [tópico 1](01-how-llms-behave.md). Exemplo mínimo, em um arquivo: [`02-prompt-json/extract.ts`](02-prompt-json/extract.ts). Versão completa: [`chat-cli`](chat-cli/).
 
 Ao final, você deve conseguir:
 

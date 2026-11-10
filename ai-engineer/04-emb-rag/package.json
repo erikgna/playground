@@ -1,0 +1,20 @@
+{
+  "name": "04-emb-rag",
+  "version": "1.0.0",
+  "description": "Tópico 4 do roadmap de AI Engineer: embeddings e RAG sem framework",
+  "type": "module",
+  "scripts": {
+    "index": "tsx rag.ts index",
+    "search": "tsx rag.ts search",
+    "ask": "tsx rag.ts ask",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

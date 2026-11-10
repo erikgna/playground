@@ -1,6 +1,6 @@
 # 3. Tool / Function Calling
 
-Material de estudo do tópico 3 do [ai-engineer-roadmap.md](../ai-engineer-roadmap.md). Pré-requisitos: [tópico 1](01-how-llms-behave.md) e [tópico 2](02-prompting-structured-output.md).
+Material de estudo do tópico 3 do [ai-engineer-roadmap.md](ai-engineer-roadmap.md). Pré-requisitos: [tópico 1](01-how-llms-behave.md) e [tópico 2](02-prompting-structured-output.md). Exemplo mínimo, em um arquivo: [`03-tools/tools.ts`](03-tools/tools.ts). Versão completa: [`chat-cli`](chat-cli/).
 
 Ao final, você deve conseguir:
 
