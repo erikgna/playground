@@ -1,33 +1,21 @@
 -- =====================================================================
--- 01_setup.sql  -  A bilheteria que vamos usar no laboratorio
+-- 01_setup.sql - A bilheteria
 -- =====================================================================
+-- 10 ingressos. 30 pessoas tentando comprar ao mesmo tempo.
 --
--- Cenario: um show com POUCOS ingressos (10) e MUITA gente tentando
--- comprar ao mesmo tempo (30 pessoas). Pense em show da Taylor Swift
--- abrindo as vendas as 10:00 em ponto.
+-- Regra: vendas + disponiveis = 10, sempre.
 --
--- Regra de negocio que NUNCA pode ser quebrada:
---   vendas realizadas + ingressos disponiveis = 10
---   (ou seja: nao vender mais do que existe, e nao "perder" ingresso)
+-- 6 versoes da compra, da pior para a melhor. Todas respondem:
+--   'vendido'  -> comprou
+--   'esgotado' -> acabou
+--   'conflito' -> alguem mexeu junto, tente de novo
 --
--- Vamos criar SEIS versoes da funcao "comprar", da pior para a melhor.
--- Todas recebem (id do evento, nome do comprador) e devolvem um texto:
---   'vendido'   -> comprou
---   'esgotado'  -> nao tinha mais ingresso
---   'conflito'  -> alguem mexeu no estoque ao mesmo tempo, tente de novo
---
---   1. comprar_ingenuo      -> le o estoque, calcula no codigo, grava
---                              (bug: LOST UPDATE, vende demais)
---   2. comprar_meio_certo   -> verifica antes, mas decrementa no banco
---                              (bug: CHECK-THEN-ACT, estoque negativo)
---   3. comprar_atomico      -> verificacao + decremento num UPDATE so
---                              (correto, o mais simples)
---   4. comprar_for_update   -> trava a linha antes de ler
---                              (correto, lock pessimista)
---   5. comprar_otimista     -> usa numero de versao, sem travar
---                              (correto, lock otimista + retry)
---   6. comprar_ingenuo rodando em SERIALIZABLE
---                              (correto, o banco detecta e aborta + retry)
+--   1. comprar_ingenuo    -> ERRADO (lost update)
+--   2. comprar_meio_certo -> ERRADO (estoque negativo)
+--   3. comprar_atomico    -> certo, o mais simples
+--   4. comprar_for_update -> certo, trava a linha
+--   5. comprar_otimista   -> certo, com "tentar de novo"
+--   6. comprar_ingenuo em SERIALIZABLE -> certo, o banco detecta
 --
 -- Rode com:
 --   docker exec pg-race psql -U postgres -d shows -f /sql/01_setup.sql
@@ -41,17 +29,9 @@ DROP FUNCTION IF EXISTS comprar_otimista(int, text);
 DROP TABLE IF EXISTS vendas;
 DROP TABLE IF EXISTS eventos;
 
--- ---------------------------------------------------------------------
--- Tabela 1: eventos (o "estoque" de ingressos)
--- ---------------------------------------------------------------------
--- disponiveis -> quantos ingressos ainda restam.
--- versao      -> um contador que sobe +1 a cada alteracao na linha.
---                So a versao 5 (lock otimista) usa. E como um "carimbo":
---                "eu li a linha quando ela estava na versao 7; so gravo
---                 se ela AINDA estiver na versao 7".
---
--- Repare: NAO colocamos CHECK (disponiveis >= 0). De proposito.
--- Queremos que os bugs aparecam. (Um dos exercicios e colocar.)
+-- Estoque de ingressos.
+-- versao: sobe +1 a cada mudanca. So a versao 5 usa.
+-- Sem CHECK (disponiveis >= 0) de proposito: queremos ver os bugs.
 CREATE TABLE eventos (
     id          int PRIMARY KEY,
     nome        text NOT NULL,
@@ -61,9 +41,7 @@ CREATE TABLE eventos (
 
 INSERT INTO eventos (id, nome, disponiveis) VALUES (1, 'Show no Allianz', 10);
 
--- ---------------------------------------------------------------------
--- Tabela 2: vendas (cada linha = um ingresso vendido)
--- ---------------------------------------------------------------------
+-- Cada linha = um ingresso vendido.
 CREATE TABLE vendas (
     id        bigserial PRIMARY KEY,
     evento_id int         NOT NULL REFERENCES eventos(id),
@@ -73,27 +51,18 @@ CREATE TABLE vendas (
 
 
 -- =====================================================================
--- VERSAO 1: comprar_ingenuo  (LOST UPDATE)
+-- VERSAO 1: comprar_ingenuo (ERRADO: lost update)
 -- =====================================================================
--- E o codigo que a maioria escreve com um ORM:
+-- O jeito mais comum de escrever:
+--   1. le: 10
+--   2. calcula no codigo: 10 - 1 = 9
+--   3. grava: 9
 --
---   const evento = await repo.findOne(1)          // le: disponiveis = 10
---   if (evento.disponiveis <= 0) return 'esgotado'
---   evento.disponiveis = evento.disponiveis - 1   // calcula NA APLICACAO: 9
---   await repo.save(evento)                       // grava: disponiveis = 9
---   await vendas.insert(...)
+-- Se 30 pessoas leem 10 juntas, as 30 gravam 9.
+-- Resultado: 30 vendas, estoque 9.
 --
--- O problema: o valor "10" foi lido e guardado numa variavel. Se 30
--- pessoas leem "10" ao mesmo tempo, as 30 calculam "9" e as 30 gravam
--- "9". Cada uma sobrescreve a anterior. Resultado:
---   - 30 vendas
---   - estoque diz 9
--- Isso se chama LOST UPDATE (atualizacao perdida): as escritas de 29
--- pessoas foram "perdidas", apagadas pela escrita seguinte.
---
--- O pg_sleep(0.1) simula o tempo da aplicacao entre ler e gravar
--- (validacoes, chamar servico de antifraude, etc). So aumenta a janela
--- para o bug aparecer sempre. Sem ele o bug existe, so e mais raro.
+-- pg_sleep(0.1) simula o tempo da aplicacao entre ler e gravar.
+-- So deixa o bug mais facil de ver.
 CREATE FUNCTION comprar_ingenuo(p_evento int, p_comprador text)
 RETURNS text
 LANGUAGE plpgsql AS $$
@@ -116,22 +85,16 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 2: comprar_meio_certo  (CHECK-THEN-ACT)
+-- VERSAO 2: comprar_meio_certo (ERRADO: estoque negativo)
 -- =====================================================================
--- Alguem leu sobre lost update e corrigiu o UPDATE:
+-- Agora a conta e feita no banco: disponiveis - 1.
+-- Nenhuma escrita se perde.
 --
---   UPDATE eventos SET disponiveis = disponiveis - 1
+-- Mas a checagem "tem ingresso?" ainda usa o valor lido antes.
+-- 30 leem 10, os 30 passam no IF, os 30 subtraem.
+-- Resultado: 30 vendas, estoque -20.
 --
--- Agora o calculo e feito PELO BANCO, em cima do valor ATUAL da linha,
--- e nao do valor que foi lido la atras. Nenhuma escrita se perde.
---
--- Mas a VERIFICACAO ("tem ingresso?") continua separada, la no SELECT.
--- 30 pessoas leem "10", as 30 passam no IF, as 30 decrementam.
--- Resultado:
---   - 30 vendas
---   - estoque diz -20   (pelo menos agora a conta "fecha"...)
---
--- A licao: nao basta a ESCRITA ser atomica. A DECISAO tambem precisa ser.
+-- Licao: a DECISAO tambem precisa ser feita no banco.
 CREATE FUNCTION comprar_meio_certo(p_evento int, p_comprador text)
 RETURNS text
 LANGUAGE plpgsql AS $$
@@ -154,29 +117,18 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 3: comprar_atomico  (CORRETO - o mais simples)
+-- VERSAO 3: comprar_atomico (CERTO, o mais simples)
 -- =====================================================================
--- A ideia: colocar a REGRA ("so se tiver ingresso") dentro do proprio
--- UPDATE, no WHERE:
---
---   UPDATE eventos SET disponiveis = disponiveis - 1
+-- A regra vai dentro do UPDATE:
+--   UPDATE ... SET disponiveis = disponiveis - 1
 --   WHERE id = 1 AND disponiveis > 0
 --
--- Por que isso funciona com 30 pessoas ao mesmo tempo?
---   1. O UPDATE da pessoa A trava a linha do evento.
---   2. As outras 29 tentam o UPDATE e ficam ESPERANDO na fila.
---   3. A faz COMMIT. A proxima da fila acorda e o Postgres RELE a linha
---      (no Read Committed, ele reavalia o WHERE com o valor novo).
---   4. Quando chegar a vez da 11a pessoa, disponiveis = 0, o WHERE
---      nao bate, o UPDATE afeta 0 linhas.
+-- Como funciona com 30 pessoas:
+--   1. A 1a trava a linha. As outras esperam.
+--   2. Quando ela termina, a proxima rele o valor novo.
+--   3. Quando chegar a 0, o WHERE nao bate e nada muda.
 --
--- FOUND = true  -> o UPDATE afetou 1 linha -> comprei.
--- FOUND = false -> afetou 0 linhas         -> esgotado.
---
--- Verificar e agir viraram UM passo so. Nao existe mais janela.
--- Em ORM: repo.createQueryBuilder().update().set({ disponiveis: () =>
--- 'disponiveis - 1' }).where('id = :id AND disponiveis > 0').execute()
--- e olhar o "affected".
+-- FOUND = mudou 1 linha? Entao vendeu. Senao, esgotado.
 CREATE FUNCTION comprar_atomico(p_evento int, p_comprador text)
 RETURNS text
 LANGUAGE plpgsql AS $$
@@ -196,25 +148,16 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 4: comprar_for_update  (CORRETO - lock pessimista)
+-- VERSAO 4: comprar_for_update (CERTO, trava antes de ler)
 -- =====================================================================
--- Igual a versao 1, com UMA palavra a mais no SELECT: FOR UPDATE.
+-- Igual a versao 1, com FOR UPDATE no SELECT.
+-- "Vou ler e ja travo. Ninguem mexe ate eu terminar."
 --
---   SELECT disponiveis FROM eventos WHERE id = 1 FOR UPDATE
+-- Como a chave do banheiro: um por vez.
+-- O proximo so le depois que o anterior terminar, ja com o valor novo.
 --
--- FOR UPDATE significa: "vou ler essa linha E pretendo altera-la.
--- Ninguem mais pode altera-la (nem ler com FOR UPDATE) ate eu terminar".
---
--- E como pegar a chave do banheiro: so uma pessoa entra por vez, as
--- outras esperam na porta. Quando a 1a sai (COMMIT), a 2a entra e le o
--- valor JA ATUALIZADO (9), e assim por diante.
---
--- Quando usar: quando a logica entre ler e gravar e complicada demais
--- para caber num UPDATE ... WHERE (varias regras, varias tabelas).
---
--- Custo: todo mundo fica em FILA. Se o trecho travado for lento
--- (o nosso pg_sleep), a fila inteira espera. Por isso a transacao com
--- FOR UPDATE tem que ser CURTA. Nunca chame API externa segurando lock.
+-- Use quando a regra e complicada demais para caber num UPDATE.
+-- Custo: todos fazem fila. Mantenha a transacao curta.
 CREATE FUNCTION comprar_for_update(p_evento int, p_comprador text)
 RETURNS text
 LANGUAGE plpgsql AS $$
@@ -237,28 +180,17 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 5: comprar_otimista  (CORRETO - lock otimista)
+-- VERSAO 5: comprar_otimista (CERTO, com "tentar de novo")
 -- =====================================================================
--- "Otimista" porque parte do principio que conflito e RARO: nao trava
--- nada para ler. So na hora de gravar confere se alguem mexeu.
+-- Nao trava nada. So confere na hora de gravar.
+--   1. le: disponiveis = 10, versao = 0
+--   2. grava SO SE a versao ainda for 0
+--   3. se mudou, alguem gravou antes -> devolve 'conflito'
 --
---   1. Le disponiveis = 10 e versao = 0.
---   2. Faz seus calculos (sem lock nenhum).
---   3. Grava SO SE a versao ainda for 0:
---        UPDATE ... SET disponiveis = 9, versao = 1
---        WHERE id = 1 AND versao = 0
---   4. Se o UPDATE afetou 0 linhas, alguem gravou antes de mim
---      (a versao ja e 1). Devolve 'conflito' e o CLIENTE TENTA DE NOVO.
+-- Quem chama precisa tentar de novo (o corrida.sh faz isso).
 --
--- O banco nao resolve sozinho: quem chama precisa ter um loop de retry.
--- (O corrida.sh faz esse retry para voce ver quantas vezes acontece.)
---
--- Quando usar: conflito raro e leitura longa (ex: usuario editando um
--- formulario por 5 minutos; voce nao vai segurar lock por 5 minutos).
--- E o @VersionColumn do TypeORM e o "version" do Prisma/Hibernate.
---
--- Quando NAO usar: muita gente disputando a MESMA linha (nosso caso!).
--- Quase todo mundo vai dar conflito e retentar varias vezes.
+-- Bom quando a disputa e rara.
+-- Ruim quando todo mundo briga pela mesma linha (nosso caso).
 CREATE FUNCTION comprar_otimista(p_evento int, p_comprador text)
 RETURNS text
 LANGUAGE plpgsql AS $$
@@ -289,24 +221,15 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 6: nao e uma funcao nova!
+-- VERSAO 6: nao e uma funcao nova
 -- =====================================================================
--- E a MESMA comprar_ingenuo, mas executada com isolamento SERIALIZABLE:
+-- E a comprar_ingenuo, rodando em SERIALIZABLE.
 --
---   SET default_transaction_isolation = 'serializable';
---   SELECT comprar_ingenuo(1, 'ana');
+-- Nesse modo, o banco percebe a corrida e cancela um dos dois com:
+--   ERROR: could not serialize access (codigo 40001)
 --
--- No SERIALIZABLE o Postgres promete: "o resultado final vai ser igual
--- ao de alguma ordem em FILA (uma depois da outra)". Se ele perceber
--- que duas transacoes concorrentes nao cabem em nenhuma fila, ele
--- ABORTA uma delas com o erro:
---
---   ERROR: could not serialize access due to concurrent update
---   (SQLSTATE 40001)
---
--- Igual ao otimista, o cliente precisa pegar esse erro e tentar de novo.
--- A vantagem: voce nao muda NADA no codigo da regra de negocio. O banco
--- detecta qualquer tipo de corrida, ate as que voce nem imaginou.
+-- Quem chama tenta de novo.
+-- Vantagem: nao precisa mudar nada no codigo da regra.
 
 
 SELECT * FROM eventos;

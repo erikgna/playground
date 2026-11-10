@@ -1,15 +1,26 @@
+-- =====================================================================
+-- 01_setup.sql - Tabelas e funcoes da outbox
+-- =====================================================================
+-- Os scripts .js rodam este arquivo sozinhos no comeco.
+-- =====================================================================
+
 DROP TABLE IF EXISTS pedidos, outbox, inbox, efeitos CASCADE;
 DROP FUNCTION IF EXISTS criar_pedido(int, numeric);
 DROP FUNCTION IF EXISTS pagar_pedido(int);
 DROP FUNCTION IF EXISTS processar(text, text, int);
 DROP FUNCTION IF EXISTS outbox_notificar();
 
+-- Os pedidos. Valor precisa ser positivo.
 CREATE TABLE pedidos (
     id     int PRIMARY KEY,
     valor  numeric(10,2) NOT NULL CHECK (valor > 0),
     status text NOT NULL DEFAULT 'criado' CHECK (status IN ('criado', 'pago'))
 );
 
+-- A outbox: avisos esperando para ir para a fila.
+--   agregado_id  -> de qual pedido e o aviso
+--   tipo         -> ex.: 'pedido.criado'
+--   publicado_em -> vazio = ainda nao foi para a fila
 CREATE TABLE outbox (
     id           bigserial PRIMARY KEY,
     agregado_id  int         NOT NULL,
@@ -19,13 +30,17 @@ CREATE TABLE outbox (
     publicado_em timestamptz
 );
 
+-- Indice so dos pendentes. Fica pequeno, mesmo com muito historico.
 CREATE INDEX outbox_pendentes ON outbox (id) WHERE publicado_em IS NULL;
 
+-- Do lado de quem RECEBE: mensagens ja tratadas.
 CREATE TABLE inbox (
     mensagem_id   text PRIMARY KEY,
     processada_em timestamptz NOT NULL DEFAULT now()
 );
 
+-- O "efeito" de cada mensagem (ex.: email enviado).
+-- Serve para contar quantas vezes algo aconteceu.
 CREATE TABLE efeitos (
     id          bigserial PRIMARY KEY,
     mensagem_id text NOT NULL,
@@ -33,6 +48,7 @@ CREATE TABLE efeitos (
     pedido      int  NOT NULL
 );
 
+-- Cria o pedido E o aviso juntos. Funcao = tudo ou nada.
 CREATE FUNCTION criar_pedido(p_id int, p_valor numeric)
 RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
@@ -45,6 +61,7 @@ BEGIN
     RETURN v_evento;
 END $$;
 
+-- Marca como pago E grava o aviso juntos.
 CREATE FUNCTION pagar_pedido(p_id int)
 RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
@@ -60,6 +77,7 @@ BEGIN
     RETURN v_evento;
 END $$;
 
+-- Quem recebe chama isto. Mensagem repetida e ignorada.
 CREATE FUNCTION processar(p_mensagem_id text, p_tipo text, p_pedido int)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
@@ -72,6 +90,8 @@ BEGIN
     RETURN 'processada';
 END $$;
 
+-- Avisa o relay ("tem coisa nova na outbox").
+-- O aviso so sai depois do COMMIT.
 CREATE FUNCTION outbox_notificar()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

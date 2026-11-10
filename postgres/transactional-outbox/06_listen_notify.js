@@ -1,3 +1,6 @@
+// 06 - Como o relay sabe que tem trabalho?
+// Compara "olhar de tempos em tempos" (polling) com o banco avisando (LISTEN/NOTIFY).
+
 import pg from 'pg'
 import { abrir, resetar, titulo, drenar, um, esperar, PG_URL } from './lib.js'
 

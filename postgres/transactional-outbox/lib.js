@@ -1,9 +1,12 @@
+// Funcoes usadas por todos os scripts.
+
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
 import amqp from 'amqplib'
 
-export const EX = 'outbox.pedidos'
-export const FILA = 'outbox.pedidos.eventos'
+// Nomes e enderecos.
+export const EX = 'outbox.pedidos'               // exchange (onde publicamos)
+export const FILA = 'outbox.pedidos.eventos'     // fila (onde as mensagens ficam)
 export const PG_URL = 'postgres://postgres:postgres@localhost:5438/loja'
 export const AMQP_URL = 'amqp://guest:guest@localhost:5674'
 
@@ -13,6 +16,8 @@ export const esperar = ms => new Promise(r => setTimeout(r, ms))
 
 export const titulo = t => console.log(`\n=== ${t} ===`)
 
+// Conecta no banco e no RabbitMQ.
+// "Confirm channel": o RabbitMQ responde "recebi" para cada mensagem.
 export async function abrir() {
   const db = new pg.Pool({ connectionString: PG_URL, max: 20 })
   db.on('connect', c => c.on('error', () => {}))
@@ -21,6 +26,7 @@ export async function abrir() {
   return { db, conn, ch, fechar: async () => { await conn.close(); await db.end() } }
 }
 
+// Volta tudo ao inicio: recria tabelas e a fila vazia.
 export async function resetar(db, ch) {
   await db.query(`SET client_min_messages = warning; ${SETUP}`)
   await ch.deleteQueue(FILA)
@@ -30,12 +36,20 @@ export async function resetar(db, ch) {
   await ch.bindQueue(FILA, EX, '#')
 }
 
+// Roda uma query e devolve a 1a linha.
 export const um = async (db, sql, params) => (await db.query(sql, params)).rows[0]
 
+// Quantos avisos ainda nao foram para a fila.
 export async function pendentes(db) {
   return (await um(db, 'SELECT count(*)::int AS n FROM outbox WHERE publicado_em IS NULL')).n
 }
 
+// 4 jeitos de o relay pegar os avisos pendentes:
+//   livre    -> sem trava. Varios relays pegam as mesmas linhas.
+//   travado  -> FOR UPDATE. Um espera o outro.
+//   pulando  -> FOR UPDATE SKIP LOCKED. Cada um pula o que outro pegou.
+//   ordenado -> igual "pulando", mas so pega um aviso se nao houver
+//               um mais antigo do mesmo pedido esperando.
 const SELECAO = {
   livre: `SELECT id, agregado_id, tipo, payload FROM outbox
            WHERE publicado_em IS NULL ORDER BY id LIMIT $1`,
@@ -52,6 +66,7 @@ const SELECAO = {
               ORDER BY o.id LIMIT $1 FOR UPDATE SKIP LOCKED`
 }
 
+// Espera uma promessa, mas desiste depois de "ms".
 async function comTimeout(promessa, ms) {
   let timer
   const estouro = new Promise((_, rejeitar) => {
@@ -64,6 +79,13 @@ async function comTimeout(promessa, ms) {
   }
 }
 
+// O RELAY: leva um lote de avisos da outbox para a fila.
+//   1. abre transacao e pega um lote de pendentes
+//   2. publica cada um (messageId = id da outbox, sempre o mesmo)
+//   3. espera o RabbitMQ confirmar
+//   4. marca como publicado e faz COMMIT
+// Se algo falhar, ROLLBACK: os avisos continuam pendentes.
+// antesDoPublish / antesDoCommit: ganchos para simular atraso ou queda.
 export async function relay(db, ch, { lote = 100, modo = 'pulando', antesDoPublish, antesDoCommit, timeoutMs = 5000 } = {}) {
   const c = await db.connect()
   try {
@@ -90,6 +112,7 @@ export async function relay(db, ch, { lote = 100, modo = 'pulando', antesDoPubli
   }
 }
 
+// Roda o relay ate nao sobrar nada pendente.
 export async function drenar(db, ch, opcoes) {
   let total = 0
   let n
@@ -97,6 +120,7 @@ export async function drenar(db, ch, opcoes) {
   return total
 }
 
+// Tira todas as mensagens da fila e devolve numa lista.
 export async function esvaziar(ch) {
   const lidas = []
   let m
@@ -106,6 +130,8 @@ export async function esvaziar(ch) {
   return lidas
 }
 
+// Quem RECEBE: passa cada mensagem pelo inbox e conta
+// quantas foram tratadas e quantas eram repetidas.
 export async function consumir(db, msgs) {
   const resultado = { processada: 0, duplicada: 0 }
   for (const m of msgs) {
@@ -115,6 +141,7 @@ export async function consumir(db, msgs) {
   return resultado
 }
 
+// Quantos ids apareceram mais de uma vez na fila.
 export function duplicatas(msgs) {
   const vistos = new Map()
   for (const m of msgs) vistos.set(m.id, (vistos.get(m.id) ?? 0) + 1)

@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 # =====================================================================
-# corrida.sh  -  30 pessoas tentando comprar 10 ingressos AO MESMO TEMPO
+# corrida.sh - 30 pessoas comprando 10 ingressos AO MESMO TEMPO
 # =====================================================================
 #
-# Para cada versao da funcao de compra, o script:
-#   1. Reseta o banco (10 ingressos, 0 vendas).
-#   2. Dispara 30 compradores em paralelo.
-#   3. Se a resposta for "conflito" (lock otimista) ou erro de
-#      serializacao (SERIALIZABLE), o comprador TENTA DE NOVO, como uma
-#      aplicacao de verdade faria.
-#   4. Mostra o placar: vendas, estoque final e se a regra foi respeitada.
+# Para cada versao da compra:
+#   1. Reseta o banco (10 ingressos).
+#   2. Solta 30 compradores juntos.
+#   3. Se der "conflito" ou erro de serializacao, o comprador
+#      tenta de novo (como uma aplicacao real).
+#   4. Mostra o placar.
 #
-# Regra que tem que valer no final:
-#   vendas = 10  e  disponiveis = 0
+# Certo no final: 10 vendas e estoque 0.
 #
-# Rode da pasta postgres/race-conditions:
+# Rode na pasta postgres/race-conditions:
 #   ./corrida.sh
 # =====================================================================
 
@@ -25,9 +23,8 @@ COMPRADORES=30
 INGRESSOS=10
 MAX_TENTATIVAS=20
 
-# Pasta temporaria onde cada comprador escreve o seu resultado.
-# Cada processo em paralelo grava num arquivo proprio, para um nao
-# atropelar a escrita do outro (o que seria... uma condicao de corrida).
+# Cada comprador escreve o resultado num arquivo proprio.
+# Assim um nao atrapalha o outro.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -35,15 +32,9 @@ sql() {
     docker exec "$CONTAINER" psql -U postgres -d shows -tA -c "$1"
 }
 
-# Um comprador. Recebe: nome da funcao, numero do comprador, isolamento.
-#
-# PGOPTIONS e uma variavel que o psql repassa para o servidor. Com ela
-# a gente liga o SERIALIZABLE so para esta conexao, sem mudar a funcao.
-# O ${isolamento// /\\ } troca o espaco de "read committed" por "\ ",
-# porque o PGOPTIONS usa espaco para separar opcoes.
-#
-# "2>&1" junta o erro com a saida normal, para conseguirmos enxergar o
-# "could not serialize" e decidir fazer retry.
+# Um comprador.
+# PGOPTIONS escolhe o nivel de isolamento so para esta conexao.
+# "2>&1" junta erro e saida, para vermos o "could not serialize".
 comprador() {
     local funcao="$1"
     local n="$2"
@@ -85,15 +76,15 @@ rodar() {
     echo "=== $titulo ==="
     echo "funcao: $funcao | isolamento: $isolamento | $COMPRADORES compradores, $INGRESSOS ingressos"
 
-    # O "&" joga cada comprador para rodar em segundo plano: os 30 saem
-    # praticamente no mesmo instante. "wait" espera todos terminarem.
+    # "&" roda em segundo plano: os 30 saem juntos.
+    # "wait" espera todos terminarem.
     local inicio=$SECONDS
     for n in $(seq "$COMPRADORES"); do
         comprador "$funcao" "$n" "$isolamento" &
     done
     wait
 
-    # Conta as respostas: quantos "vendido", quantos "esgotado", etc.
+    # Conta as respostas.
     echo "respostas:"
     cat "$TMP"/[0-9]* 2>/dev/null | grep -v '^[0-9]*$' | sort | uniq -c | sed 's/^/  /'
 

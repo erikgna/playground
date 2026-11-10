@@ -1,18 +1,15 @@
 -- =====================================================================
--- 01_setup.sql  -  A "loja" do laboratorio de retries e falhas
+-- 01_setup.sql - A loja do laboratorio
 -- =====================================================================
---
--- Cenario: uma loja online. Um checkout tem VARIOS passos:
---
+-- Um checkout tem varios passos:
 --   1. cobrar o cliente
 --   2. baixar o estoque
 --   3. marcar o pedido como pago
---   4. avisar outros sistemas (email, pontos de fidelidade) por uma fila
+--   4. avisar outros sistemas (email, pontos) por uma fila
 --
--- Cada passo pode falhar. E pode falhar NO MEIO. E pode ser repetido.
--- Este arquivo cria tudo que as licoes precisam. Rode de novo sempre
--- que quiser voltar ao estado inicial:
+-- Qualquer passo pode falhar, ou ser repetido.
 --
+-- Rode de novo sempre que quiser voltar ao inicio:
 --   docker exec pg-retries psql -U postgres -d loja -f /sql/01_setup.sql
 -- =====================================================================
 
@@ -26,39 +23,27 @@ DROP TABLE IF EXISTS pagamentos, chaves_idempotencia, pedidos, estoque,
                      contas, mensagens_processadas, emails, pontos,
                      gateway_cobrancas;
 
--- ---------------------------------------------------------------------
--- contas: quem paga
--- ---------------------------------------------------------------------
--- O CHECK (saldo >= 0) e uma regra que o BANCO garante. Se algum
--- comando tentar deixar o saldo negativo, o banco recusa com erro.
+-- Quem paga. O CHECK impede saldo negativo.
 CREATE TABLE contas (
     id      int PRIMARY KEY,
     titular text          NOT NULL,
     saldo   numeric(10,2) NOT NULL CHECK (saldo >= 0)
 );
 
--- ---------------------------------------------------------------------
--- estoque: o que existe para vender
--- ---------------------------------------------------------------------
--- A camiseta comeca com ZERO unidades de proposito: e assim que vamos
--- provocar uma falha "no meio" do checkout (o CHECK vai recusar -1).
+-- O que existe para vender.
+-- A camiseta comeca com ZERO, de proposito: vai causar uma falha no meio.
 CREATE TABLE estoque (
     produto    text PRIMARY KEY,
     quantidade int  NOT NULL CHECK (quantidade >= 0)
 );
 
--- ---------------------------------------------------------------------
--- pedidos: o pedido tem um STATUS, ou seja, uma maquina de estados
--- ---------------------------------------------------------------------
--- Os estados possiveis e os caminhos permitidos:
+-- Pedidos. O status segue este caminho:
 --
 --     criado --> pagando --> pago
 --                   |
---                   +------> cancelado   (pagou mas deu errado depois: estorno)
+--                   +------> cancelado  (deu errado depois de cobrar)
 --
--- "pagando" e o estado mais importante da licao 04: significa
--- "comecei a falar com o gateway e ainda nao sei como terminou".
--- atualizado_em diz ha quanto tempo o pedido esta parado no estado.
+-- "pagando" = "comecei a cobrar e ainda nao sei como terminou".
 CREATE TABLE pedidos (
     id            int PRIMARY KEY,
     conta_id      int           NOT NULL REFERENCES contas(id),
@@ -69,11 +54,7 @@ CREATE TABLE pedidos (
     atualizado_em timestamptz   NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- pagamentos + chaves_idempotencia: a API de cobranca
--- ---------------------------------------------------------------------
--- Igual a POC postgres/idempotency, em versao enxuta.
--- chaves_idempotencia guarda, para cada chave, a resposta da 1a vez.
+-- A API de cobranca (versao curta da POC postgres/idempotency).
 CREATE TABLE pagamentos (
     id        bigserial PRIMARY KEY,
     conta_id  int           NOT NULL REFERENCES contas(id),
@@ -87,16 +68,12 @@ CREATE TABLE chaves_idempotencia (
     criado_em timestamptz NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- O "consumidor da fila": efeitos de uma mensagem "pedido pago"
--- ---------------------------------------------------------------------
--- Quando um pedido e pago, uma mensagem chega numa fila e o consumidor:
---   - manda um email     (tabela emails)
---   - soma 10 pontos     (tabela pontos)
+-- Quem consome a fila. Quando um pedido e pago:
+--   - manda um email (tabela emails)
+--   - soma 10 pontos (tabela pontos)
 --
--- mensagens_processadas e a "caixa de entrada" (inbox): a lista de
--- mensagens que JA tiveram efeito. mensagem_id e PRIMARY KEY, entao a
--- mesma mensagem nunca aparece duas vezes ali.
+-- mensagens_processadas = lista das mensagens que ja foram tratadas.
+-- O id e unico: a mesma mensagem nunca entra 2 vezes.
 CREATE TABLE emails (
     id        bigserial PRIMARY KEY,
     pedido_id int  NOT NULL,
@@ -113,16 +90,9 @@ CREATE TABLE mensagens_processadas (
     processada_em timestamptz NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- gateway_cobrancas: finge ser um sistema EXTERNO (Stripe, Adyen...)
--- ---------------------------------------------------------------------
--- Na vida real isso estaria em OUTRO servidor, de OUTRA empresa.
--- O ponto principal: o nosso ROLLBACK NAO desfaz nada aqui.
--- Por isso, nas licoes, as chamadas ao gateway sao sempre feitas
--- FORA de qualquer BEGIN/COMMIT nosso.
---
--- Como todo gateway serio, ele aceita uma chave de idempotencia:
--- cobrar duas vezes com a mesma chave devolve a MESMA cobranca.
+-- Finge ser um servico EXTERNO de cartao (tipo Stripe).
+-- Nosso ROLLBACK NAO desfaz nada aqui.
+-- Aceita chave: cobrar 2 vezes com a mesma chave = 1 cobranca so.
 CREATE TABLE gateway_cobrancas (
     chave     text PRIMARY KEY,
     valor     numeric(10,2) NOT NULL,
@@ -139,15 +109,11 @@ INSERT INTO pedidos (id, conta_id, produto, valor) VALUES
 
 
 -- =====================================================================
--- API de cobranca, versao SEM protecao
+-- Cobranca SEM protecao
 -- =====================================================================
--- Devolve uma "resposta HTTP" em JSON:
---   {"status": 201, "pagamento_id": N}   -> cobrou
---   {"status": 402}                      -> saldo insuficiente
---
--- 402 e um erro PERMANENTE: repetir a mesma chamada vai dar 402 de
--- novo. Ja um timeout e TRANSITORIO: talvez na proxima de certo.
--- Essa diferenca e o que decide se vale fazer retry (veja retry.sh).
+-- Responde como uma API:
+--   {"status": 201, ...} -> cobrou
+--   {"status": 402}      -> saldo insuficiente (repetir nao adianta)
 CREATE FUNCTION cobrar_sem_chave(p_conta int, p_valor numeric)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -168,18 +134,11 @@ END $$;
 
 
 -- =====================================================================
--- API de cobranca, versao IDEMPOTENTE (com chave)
+-- Cobranca COM chave (idempotente)
 -- =====================================================================
--- Passo a passo:
---   1. Tenta INSERIR a chave. A chave e PRIMARY KEY, entao so UMA
---      requisicao consegue, mesmo com varias ao mesmo tempo.
---   2. Nao conseguiu? Alguem ja usou essa chave. Devolve a resposta
---      guardada, marcando "repetida": true. NAO cobra de novo.
---   3. Conseguiu? Faz a cobranca e guarda a resposta junto da chave.
---
--- Tudo isso roda numa transacao so (uma funcao e sempre atomica):
--- se der erro no meio, a chave some junto com a cobranca, e o proximo
--- retry tenta de verdade. Detalhes na POC postgres/idempotency.
+--   1. Tenta inserir a chave. So um consegue.
+--   2. Ja existia? Devolve a resposta guardada. Nao cobra.
+--   3. Nao existia? Cobra e guarda a resposta.
 CREATE FUNCTION cobrar(p_chave text, p_conta int, p_valor numeric)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -201,11 +160,11 @@ END $$;
 
 
 -- =====================================================================
--- O gateway externo (simulado)
+-- O servico externo de cartao (falso)
 -- =====================================================================
--- gateway_cobrar: cobra o cartao. Idempotente pela chave.
+-- gateway_cobrar:
 --   "nova": true  -> cobrou agora
---   "nova": false -> essa chave ja tinha sido cobrada, nada mudou
+--   "nova": false -> essa chave ja tinha sido cobrada
 CREATE FUNCTION gateway_cobrar(p_chave text, p_valor numeric)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -220,8 +179,8 @@ BEGIN
             FROM gateway_cobrancas WHERE chave = p_chave);
 END $$;
 
--- gateway_estornar: devolve o dinheiro. Tambem idempotente: estornar
--- duas vezes nao devolve o dobro, so muda o status para 'estornado'.
+-- gateway_estornar: devolve o dinheiro.
+-- Estornar 2 vezes nao devolve o dobro.
 CREATE FUNCTION gateway_estornar(p_chave text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 BEGIN
@@ -232,10 +191,9 @@ END $$;
 
 
 -- =====================================================================
--- Consumidor da fila, versao SEM deduplicacao
+-- Consumidor da fila SEM protecao
 -- =====================================================================
--- Recebe a mensagem "pedido X foi pago" e aplica os efeitos.
--- Se a fila entregar a mesma mensagem 2 vezes: 2 emails, 20 pontos.
+-- Mesma mensagem 2 vezes = 2 emails e 20 pontos.
 CREATE FUNCTION processar_sem_dedup(p_mensagem_id text, p_pedido int)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
@@ -247,18 +205,13 @@ END $$;
 
 
 -- =====================================================================
--- Consumidor da fila, versao COM inbox (deduplicacao)
+-- Consumidor da fila COM inbox
 -- =====================================================================
--- Mesmo truque da chave de idempotencia, so que do lado de quem
--- CONSOME a mensagem:
---   1. Tenta registrar o id da mensagem em mensagens_processadas.
---   2. Ja estava la? E duplicata. Nao faz nada, so confirma (ack).
---   3. Nao estava? Aplica os efeitos.
+--   1. Tenta registrar o id da mensagem.
+--   2. Ja estava la? Duplicata. Nao faz nada.
+--   3. Nao estava? Faz o trabalho.
 --
--- O registro e os efeitos ficam na MESMA transacao. Isso e o que
--- impede os dois erros classicos:
---   - marcar como processada e cair antes do efeito  -> mensagem perdida
---   - fazer o efeito e cair antes de marcar           -> efeito duplicado
+-- Registro e trabalho na MESMA transacao: tudo ou nada.
 CREATE FUNCTION processar(p_mensagem_id text, p_pedido int)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN

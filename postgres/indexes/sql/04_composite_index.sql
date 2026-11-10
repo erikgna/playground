@@ -1,79 +1,62 @@
 -- =====================================================================
--- 04_composite_index.sql  -  Indice com mais de uma coluna
+-- 04_composite_index.sql - Indice com 2 colunas
 -- =====================================================================
+-- Pense numa lista telefonica, ordenada por (sobrenome, nome):
+--   * "Silva, Ana"    -> facil
+--   * todos os Silva  -> facil (1a coluna)
+--   * todas as Ana    -> dificil: estao espalhadas pela lista toda
 --
--- Indice composto = indice sobre (coluna_A, coluna_B).
---
--- Analogia: lista telefonica. Ela e ordenada por (sobrenome, nome).
---   * Achar "Silva, Ana"         -> facil (sobrenome e nome).
---   * Achar todos os "Silva"     -> facil (so o sobrenome, a 1a coluna).
---   * Achar todas as "Ana"       -> IMPOSSIVEL sem ler a lista inteira,
---                                   porque as Anas estao espalhadas
---                                   entre todos os sobrenomes.
---
--- Isso e a "regra do prefixo a esquerda" (leftmost prefix).
--- A ORDEM das colunas no indice importa muito.
+-- Ou seja: a ORDEM das colunas importa.
 -- =====================================================================
 
 \timing on
 
--- Limpa indices das licoes anteriores para nao confundir os planos.
+-- Remove indices das licoes anteriores.
 DROP INDEX IF EXISTS idx_pedidos_cliente;
 DROP INDEX IF EXISTS idx_pedidos_criado_em;
 
--- Query de negocio: "pedidos de um cliente, do mais novo pro mais velho"
--- (tela "Meus Pedidos")
-
+-- Tela "Meus Pedidos": pedidos de um cliente, do mais novo ao mais velho.
 CREATE INDEX idx_pedidos_cliente_data ON pedidos (cliente_id, criado_em);
 
--- Dentro do indice, os dados ficam assim (ordenado pelas duas colunas):
---
+-- Dentro do indice fica assim:
 --   (4241, 2025-01-03)
---   (4241, 2025-08-10)
---   (4242, 2024-11-20)   <- todas as entradas do 4242 ficam JUNTAS
---   (4242, 2025-02-14)      e JA ORDENADAS por data
---   (4242, 2025-09-01)
+--   (4242, 2024-11-20)   <- pedidos do 4242 juntos
+--   (4242, 2025-02-14)      e ja em ordem de data
 --   (4243, 2024-12-25)
---   ...
 
 -- ---------------------------------------------------------------------
--- CASO 1: filtra pela 1a coluna e ordena pela 2a  -> perfeito
+-- CASO 1: filtra pela 1a coluna, ordena pela 2a -> otimo
 -- ---------------------------------------------------------------------
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT * FROM pedidos
 WHERE cliente_id = 4242
 ORDER BY criado_em DESC
 LIMIT 5;
--- Esperado: Index Scan Backward using idx_pedidos_cliente_data
---           Index Cond: (cliente_id = 4242)
---           Sem "Sort"! O indice ja entrega na ordem certa.
+-- Esperado: Index Scan Backward. Sem Sort.
 
 -- ---------------------------------------------------------------------
--- CASO 2: filtra pelas duas colunas -> perfeito
+-- CASO 2: filtra pelas 2 colunas -> otimo
 -- ---------------------------------------------------------------------
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT * FROM pedidos
 WHERE cliente_id = 4242
   AND criado_em >= now() - interval '180 days';
--- Esperado: Index Cond com AS DUAS condicoes.
+-- Esperado: Index Cond com as 2 condicoes.
 
 -- ---------------------------------------------------------------------
--- CASO 3: filtra SO pela 2a coluna -> o indice nao ajuda (bem)
+-- CASO 3: filtra so pela 2a coluna -> indice nao ajuda
 -- ---------------------------------------------------------------------
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT * FROM pedidos
 WHERE criado_em >= now() - interval '1 hour';
--- Esperado: Seq Scan (ou um Index Scan caro que le o indice inteiro).
--- E o caso "procurar todas as Anas na lista telefonica".
--- Para essa query voce precisaria de um indice com criado_em NA FRENTE.
+-- Esperado: Seq Scan. E o caso "procurar todas as Ana".
 
 -- ---------------------------------------------------------------------
--- REGRA PARA ESCOLHER A ORDEM DAS COLUNAS
+-- Regra para a ordem das colunas
 -- ---------------------------------------------------------------------
---   1. Colunas comparadas com "=" vem PRIMEIRO.
---   2. Colunas de faixa (<, >, BETWEEN) ou de ORDER BY vem DEPOIS.
---   3. Um indice (A, B) atende queries por A e por (A, B).
---      Entao nao crie (A) separado se ja tem (A, B): e desperdicio.
+--   1. Colunas com "=" primeiro.
+--   2. Colunas de faixa ou ORDER BY depois.
+--   3. Indice (A, B) ja serve para buscas so por A.
+--      Nao precisa criar (A) separado.
 --
--- Todo indice tem custo: ocupa disco e deixa INSERT/UPDATE/DELETE mais
--- lentos, porque cada escrita na tabela precisa atualizar cada indice.
+-- Todo indice deixa INSERT/UPDATE/DELETE mais lentos.

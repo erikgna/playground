@@ -1,17 +1,12 @@
 -- =====================================================================
--- 01_setup.sql  -  Criando a "loja" que vamos usar no laboratorio
+-- 01_setup.sql - A loja do laboratorio
 -- =====================================================================
+-- Uma API de pagamentos: "cobre R$ 100 da conta 1".
 --
--- Cenario: uma API de pagamentos. O cliente manda "cobre R$ 100 da
--- conta 1". A API debita o saldo e grava um registro de pagamento.
---
--- Vamos criar TRES versoes da mesma operacao "cobrar", da pior para a
--- melhor, para voce ver a diferenca na pratica:
---
---   cobrar_sem_chave()        -> nenhuma protecao contra repeticao
---   cobrar_verificando_antes()-> "olha se ja existe, se nao, insere"
---                                (parece certo, mas quebra em paralelo)
---   cobrar()                  -> chave unica no banco (o jeito certo)
+-- 3 versoes da cobranca, da pior para a melhor:
+--   cobrar_sem_chave()         -> sem protecao nenhuma
+--   cobrar_verificando_antes() -> "olha antes, depois insere" (quebra em paralelo)
+--   cobrar()                   -> chave unica no banco (o jeito certo)
 --
 -- Rode com:
 --   docker exec pg-idempotency psql -U postgres -d loja -f /sql/01_setup.sql
@@ -24,9 +19,7 @@ DROP TABLE IF EXISTS chaves_idempotencia;
 DROP TABLE IF EXISTS pagamentos;
 DROP TABLE IF EXISTS contas;
 
--- ---------------------------------------------------------------------
--- Tabela 1: contas (quem vai pagar)
--- ---------------------------------------------------------------------
+-- Quem paga.
 CREATE TABLE contas (
     id      int PRIMARY KEY,
     titular text          NOT NULL,
@@ -37,12 +30,8 @@ INSERT INTO contas VALUES
     (1, 'Ana',   1000.00),
     (2, 'Bruno', 1000.00);
 
--- ---------------------------------------------------------------------
--- Tabela 2: pagamentos (cada linha = uma cobranca feita)
--- ---------------------------------------------------------------------
--- A coluna "chave" guarda a chave de idempotencia enviada pelo cliente.
--- Repare: aqui ela NAO tem UNIQUE. De proposito. E isso que permite
--- o bug da funcao cobrar_verificando_antes() aparecer.
+-- Cada linha = uma cobranca.
+-- "chave" aqui NAO e unica, de proposito (para o bug da versao 2 aparecer).
 CREATE TABLE pagamentos (
     id        bigserial PRIMARY KEY,
     conta_id  int           NOT NULL REFERENCES contas(id),
@@ -51,24 +40,11 @@ CREATE TABLE pagamentos (
     criado_em timestamptz   NOT NULL DEFAULT now()
 );
 
--- ---------------------------------------------------------------------
--- Tabela 3: chaves_idempotencia (a "memoria" da API)
--- ---------------------------------------------------------------------
--- Esta e a peca central do padrao. Para cada chave recebida, guardamos:
---
---   chave           -> o valor que o cliente mandou. PRIMARY KEY = UNICA.
---                      O BANCO garante que duas linhas com a mesma chave
---                      nunca vao existir, nem com 1000 requisicoes juntas.
---
---   hash_requisicao -> uma "impressao digital" dos dados da requisicao
---                      (conta + valor). Serve para detectar o cliente que
---                      reusa a mesma chave com dados DIFERENTES (bug dele).
---
---   resposta        -> a resposta que demos na primeira vez. Se a mesma
---                      chave chegar de novo, devolvemos ISSO, sem cobrar.
---
---   criado_em       -> chaves nao precisam viver para sempre. Um job pode
---                      apagar as com mais de 24h (a Stripe faz assim).
+-- A "memoria" da API. Para cada chave guarda:
+--   chave           -> o codigo do cliente. UNICO: o banco nao deixa repetir.
+--   hash_requisicao -> "impressao digital" dos dados (conta + valor).
+--   resposta        -> o que respondemos na 1a vez.
+--   criado_em       -> para apagar chaves velhas depois.
 CREATE TABLE chaves_idempotencia (
     chave           text        PRIMARY KEY,
     hash_requisicao text        NOT NULL,
@@ -78,10 +54,9 @@ CREATE TABLE chaves_idempotencia (
 
 
 -- =====================================================================
--- VERSAO 1: cobrar_sem_chave  (o problema)
+-- VERSAO 1: cobrar_sem_chave (o problema)
 -- =====================================================================
--- Faz o que pediram e pronto. Se o cliente mandar 2 vezes, cobra 2 vezes.
--- Retorna o id do pagamento criado.
+-- Mandou 2 vezes? Cobra 2 vezes.
 CREATE FUNCTION cobrar_sem_chave(p_conta int, p_valor numeric)
 RETURNS bigint
 LANGUAGE plpgsql AS $$
@@ -99,22 +74,15 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 2: cobrar_verificando_antes  (a armadilha)
+-- VERSAO 2: cobrar_verificando_antes (a armadilha)
 -- =====================================================================
--- A ideia que todo mundo tem primeiro:
---   1. "Ja existe pagamento com essa chave?"
---   2. Se sim, devolve ele.
---   3. Se nao, cobra e grava.
+--   1. "Ja existe pagamento com essa chave?" Se sim, devolve.
+--   2. Se nao, cobra.
 --
--- Funciona perfeitamente quando as requisicoes chegam UMA DE CADA VEZ.
--- Mas se duas chegam JUNTAS, as duas fazem o passo 1 ao mesmo tempo,
--- as duas ouvem "nao existe", e as duas cobram. Isso se chama
--- "check-then-act" (verificar e depois agir) e e uma condicao de corrida.
+-- Um pedido por vez: funciona.
+-- Dois juntos: os dois olham, os dois veem "nao existe", os dois cobram.
 --
--- O pg_sleep(0.2) simula o tempo que a sua aplicacao gasta entre o
--- SELECT e o INSERT (validar dados, chamar outro servico, etc).
--- Ele so deixa a janela do bug maior para voce conseguir ver.
--- Sem ele o bug continua existindo, so acontece com menos frequencia.
+-- pg_sleep(0.2) simula o tempo da aplicacao. So deixa o bug mais visivel.
 CREATE FUNCTION cobrar_verificando_antes(p_chave text, p_conta int, p_valor numeric)
 RETURNS bigint
 LANGUAGE plpgsql AS $$
@@ -139,30 +107,23 @@ END $$;
 
 
 -- =====================================================================
--- VERSAO 3: cobrar  (o jeito certo)
+-- VERSAO 3: cobrar (o jeito certo)
 -- =====================================================================
--- A diferenca principal: em vez de PERGUNTAR "existe?", a gente TENTA
--- INSERIR a chave numa coluna UNIQUE. Quem decide quem ganha e o banco,
--- de forma atomica (tudo ou nada, sem meio termo).
+-- Em vez de PERGUNTAR "existe?", TENTA INSERIR a chave.
+-- Como a chave e unica, o banco so deixa um passar.
 --
--- INSERT ... ON CONFLICT (chave) DO NOTHING significa:
---   "insira; se ja existir uma linha com essa chave, nao faca nada e
---    nao de erro".
+-- ON CONFLICT DO NOTHING = "se ja existe, nao faz nada e nao da erro".
 --
--- Depois do INSERT, a variavel especial FOUND diz se a linha entrou:
---   FOUND = true  -> eu sou a PRIMEIRA requisicao com essa chave. Cobro.
---   FOUND = false -> alguem ja usou essa chave. Devolvo a resposta salva.
+-- FOUND = true  -> sou o primeiro. Cobro.
+-- FOUND = false -> ja usaram essa chave. Devolvo a resposta guardada.
 --
--- E se duas requisicoes chegarem JUNTAS?
---   A primeira insere a chave (ainda sem COMMIT).
---   A segunda tenta inserir a mesma chave e FICA ESPERANDO, porque o
---   indice unico sabe que tem alguem "segurando" aquele valor.
---   Quando a primeira faz COMMIT, a segunda acorda, ve o conflito,
---   e vai ler a resposta que a primeira gravou.
---   Se a primeira fizer ROLLBACK, a chave some e a segunda entra no lugar.
+-- Dois ao mesmo tempo?
+--   O 1o insere a chave.
+--   O 2o tenta inserir a mesma e ESPERA o 1o terminar.
+--   Se o 1o confirmar, o 2o devolve a resposta dele.
+--   Se o 1o desistir, o 2o vira o primeiro.
 --
--- Tudo dentro de uma funcao roda numa UNICA transacao: ou a chave, o
--- debito, o pagamento e a resposta sao gravados juntos, ou nada e.
+-- Tudo roda numa transacao so: grava tudo ou nada.
 CREATE FUNCTION cobrar(p_chave text, p_conta int, p_valor numeric)
 RETURNS jsonb
 LANGUAGE plpgsql AS $$
@@ -179,8 +140,7 @@ BEGIN
     IF NOT FOUND THEN
         SELECT * INTO v_salva FROM chaves_idempotencia WHERE chave = p_chave;
 
-        -- Mesma chave, dados diferentes: o cliente esta confuso.
-        -- Nao cobramos e avisamos com 422 (Unprocessable Entity).
+        -- Mesma chave, dados diferentes: erro 422.
         IF v_salva.hash_requisicao <> v_hash THEN
             RETURN jsonb_build_object(
                 'status', 422,
@@ -188,12 +148,12 @@ BEGIN
             );
         END IF;
 
-        -- Mesma chave, mesmos dados: e uma repeticao. Devolve a resposta
-        -- original e marca "repetida" so para voce enxergar no terminal.
+        -- Mesma chave, mesmos dados: devolve a resposta guardada.
+        -- "repetida" e so para voce ver no terminal.
         RETURN v_salva.resposta || '{"repetida": true}';
     END IF;
 
-    -- Daqui para baixo so a PRIMEIRA requisicao com essa chave chega.
+    -- Daqui para baixo, so o primeiro chega.
     PERFORM pg_sleep(0.2);
 
     UPDATE contas SET saldo = saldo - p_valor
@@ -209,7 +169,7 @@ BEGIN
         v_resposta := jsonb_build_object('status', 201, 'pagamento_id', v_pagamento_id);
     END IF;
 
-    -- Guarda a resposta junto da chave. A proxima repeticao vai ler daqui.
+    -- Guarda a resposta junto da chave.
     UPDATE chaves_idempotencia SET resposta = v_resposta WHERE chave = p_chave;
 
     RETURN v_resposta;

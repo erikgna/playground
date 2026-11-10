@@ -1,3 +1,6 @@
+// 05 - RabbitMQ fora do ar (congelado com "docker pause").
+// O app continua funcionando. Quando a fila volta, o relay envia tudo.
+
 import { execFileSync } from 'node:child_process'
 import { abrir, resetar, titulo, esvaziar, consumir, drenar, pendentes, um, esperar } from './lib.js'
 

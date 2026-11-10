@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
 # =====================================================================
-# retry.sh  -  Um cliente com retry, numa rede que falha
+# retry.sh - Um app que tenta de novo, numa rede que falha
 # =====================================================================
 #
-# Este script faz o papel do APP DO CLIENTE chamando a API de cobranca.
-# Entre o cliente e a API existe uma "rede" que falha de 3 jeitos:
+# Este script e o APP chamando a API de cobranca.
+# No meio existe uma "rede" que pode:
 #
-#   ida    -> a requisicao se perdeu no caminho. O servidor NUNCA
-#             recebeu. O cliente ve: timeout.
-#   volta  -> o servidor RECEBEU, COBROU, mas a resposta se perdeu.
-#             O cliente ve: timeout.  (o mesmo que "ida"!)
-#   503    -> o servidor estava sobrecarregado e recusou.
-#   ok     -> tudo certo.
+#   ida   -> o pedido se perdeu. O servidor nao recebeu. App ve: timeout.
+#   volta -> o servidor cobrou, mas a resposta se perdeu. App ve: timeout.
+#   503   -> o servidor estava ocupado e recusou.
+#   ok    -> tudo certo.
 #
-# O ponto mais importante da POC inteira:
-#   Para o cliente, "ida" e "volta" sao IDENTICOS. Ele so ve timeout.
-#   Ele NAO TEM COMO SABER se a cobranca aconteceu.
-#   Por isso o retry so e seguro se a operacao for idempotente.
+# O ponto principal:
+#   "ida" e "volta" parecem IGUAIS para o app. Ele nao sabe se cobrou.
+#   Por isso so e seguro repetir se a operacao for idempotente.
 #
-# Cada cenario usa um "roteiro" fixo de falhas (ex.: volta ida ok),
-# assim o resultado e sempre o mesmo e da para comparar.
+# Cada cenario segue um roteiro fixo (ex.: volta ida ok).
 #
-# Rode da pasta postgres/retries-falhas-parciais:
+# Rode na pasta postgres/retries-falhas-parciais:
 #   ./retry.sh
 # =====================================================================
 
@@ -37,7 +33,7 @@ sql() {
 }
 
 # ---------------------------------------------------------------------
-# rede: entrega (ou nao) a chamada ao servidor, conforme o roteiro
+# rede: entrega (ou nao) o pedido, conforme o roteiro
 # ---------------------------------------------------------------------
 rede() {
     local falha="$1"
@@ -61,13 +57,10 @@ rede() {
 }
 
 # ---------------------------------------------------------------------
-# deve_repetir: a decisao mais importante de uma politica de retry
+# deve_repetir: vale a pena tentar de novo?
 # ---------------------------------------------------------------------
-# Repete (erro TRANSITORIO, pode dar certo na proxima):
-#   timeout, 5xx (servidor com problema), 429 (muitas requisicoes)
-# NAO repete (erro PERMANENTE, vai dar o mesmo erro sempre):
-#   4xx como 400, 402, 404, 422  -> o problema esta no PEDIDO, nao na rede
-# E claro, nao repete sucesso (2xx).
+# Sim: timeout, 5xx, 429 (pode ser passageiro).
+# Nao: 4xx (o problema esta no pedido) e sucesso.
 deve_repetir() {
     local resposta="$1"
     local status
@@ -79,16 +72,10 @@ deve_repetir() {
 }
 
 # ---------------------------------------------------------------------
-# esperar: backoff exponencial com jitter
+# esperar: espera que dobra a cada tentativa, com um sorteio
 # ---------------------------------------------------------------------
-# Backoff exponencial: cada espera e o DOBRO da anterior
-#   100ms, 200ms, 400ms, 800ms, 1000ms (teto)
-# Da tempo para o servidor se recuperar, em vez de martelar ele.
-#
-# Jitter: sorteia um valor entre metade e o total da espera.
-# Sem jitter, 1000 clientes que falharam juntos voltam TODOS juntos
-# no mesmo milissegundo e derrubam o servidor de novo
-# ("thundering herd", a manada).
+# 100ms, 200ms, 400ms, 800ms, 1000ms (maximo).
+# O sorteio (jitter) evita que todos os clientes voltem juntos.
 esperar() {
     local tentativa="$1"
     local ms=$(( ESPERA_BASE_MS * (1 << (tentativa - 1)) ))
@@ -101,7 +88,7 @@ esperar() {
 }
 
 # ---------------------------------------------------------------------
-# chamar_com_retry: o loop de retry propriamente dito
+# chamar_com_retry: o loop de tentativas
 # ---------------------------------------------------------------------
 chamar_com_retry() {
     local chamada="$1"

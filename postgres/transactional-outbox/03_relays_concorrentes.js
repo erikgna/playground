@@ -1,3 +1,7 @@
+// 03 - Varios relays ao mesmo tempo.
+// Parte 1: sem trava, FOR UPDATE e SKIP LOCKED. Quem repete? Quem divide?
+// Parte 2: a ordem dos avisos de um mesmo pedido.
+
 import { abrir, resetar, titulo, esvaziar, drenar, relay, duplicatas, esperar } from './lib.js'
 
 const { db, conn, ch, fechar } = await abrir()
@@ -37,11 +41,11 @@ const corrida = async modo => {
 
 titulo(`1. ${RELAYS} relays drenando ${EVENTOS} eventos ao mesmo tempo`)
 for (const modo of ['livre', 'travado', 'pulando']) await corrida(modo)
-console.log('  livre:   todos leem as mesmas linhas pendentes e todos publicam. Os UPDATEs de lotes')
-console.log('           sobrepostos travam linhas em ordens diferentes: deadlock, rollback, republica')
-console.log('  travado: FOR UPDATE serializa. Quem espera rele cada linha liberada, ve publicado_em')
-console.log('           preenchido e descarta. Persegue os lotes do outro relay ate o fim: trabalho zero')
-console.log('  pulando: FOR UPDATE SKIP LOCKED: cada relay pega um lote diferente')
+console.log('  livre:   todos pegam as mesmas linhas e todos publicam. Muita repeticao.')
+console.log('           As vezes dois travam um ao outro (deadlock) e o lote e refeito.')
+console.log('  travado: um espera o outro. Quando chega a vez, as linhas ja foram publicadas.')
+console.log('           Alguns relays passam o tempo todo esperando e nao publicam nada.')
+console.log('  pulando: cada relay pula o que outro pegou. Divisao justa, sem espera.')
 
 const ordem = async modo => {
   await resetar(db, ch)

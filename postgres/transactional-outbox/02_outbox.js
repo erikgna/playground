@@ -1,3 +1,6 @@
+// 02 - A solucao: pedido e aviso na mesma transacao (outbox).
+// Mostra que pode repetir, e que o inbox de quem recebe resolve isso.
+
 import { abrir, resetar, titulo, esvaziar, consumir, pendentes, relay, drenar, um } from './lib.js'
 
 const { db, ch, fechar } = await abrir()

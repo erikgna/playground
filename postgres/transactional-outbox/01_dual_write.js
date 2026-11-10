@@ -1,3 +1,6 @@
+// 01 - O problema: gravar no banco E publicar na fila.
+// Mostra 3 jeitos de dar errado: aviso perdido ou aviso fantasma.
+
 import { abrir, resetar, titulo, esvaziar, um, EX } from './lib.js'
 
 const { db, ch, fechar } = await abrir()

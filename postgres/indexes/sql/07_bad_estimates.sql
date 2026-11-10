@@ -1,56 +1,45 @@
 -- =====================================================================
--- 07_bad_estimates.sql  -  Quando o planejador erra a conta
+-- 07_bad_estimates.sql - Quando o planejador erra a conta
 -- =====================================================================
+-- O planejador decide com base em estimativas.
+-- Estimativa errada = plano ruim.
 --
--- O planejador escolhe o plano com base em ESTIMATIVAS (rows=...).
--- Se a estimativa estiver muito longe da realidade (actual rows=...),
--- ele pode escolher um plano ruim.
---
--- A habilidade mais importante ao ler EXPLAIN ANALYZE:
---   comparar  "rows" estimado  vs  "actual rows".
--- Diferenca de 10x ou mais = investigar.
+-- Compare sempre "rows" (estimado) com "actual rows" (real).
 -- =====================================================================
 
 \timing on
 
--- Desliga o autovacuum desta tabela para o experimento ser previsivel.
--- (autovacuum tambem roda ANALYZE automatico e "consertaria" sozinho)
+-- Desliga a manutencao automatica para ela nao "consertar" sozinha.
 ALTER TABLE pedidos SET (autovacuum_enabled = false);
 
--- Inserimos 300 mil pedidos 'estornado', um status que NAO existia
--- quando as estatisticas foram coletadas.
+-- 300 mil pedidos com um status novo: 'estornado'.
+-- As estatisticas ainda nao sabem que ele existe.
 INSERT INTO pedidos (cliente_id, status, email, valor, criado_em)
 SELECT (random() * 100000)::int + 1, 'estornado', 'x@x.com', 1, now()
 FROM generate_series(1, 300000);
 
 CREATE INDEX idx_pedidos_status ON pedidos (status);
 
--- Estatisticas velhas: o planejador acha que quase nao existe 'estornado'.
+-- Estatisticas velhas:
 EXPLAIN (ANALYZE)
 SELECT * FROM pedidos WHERE status = 'estornado';
--- Saida obtida:
---   Index Scan using idx_pedidos_status (cost=0.43..8.45 rows=1) (actual ... rows=300000)
+-- Resultado:
+--   Index Scan ... (rows=1) (actual ... rows=300000)
 --
--- Estimou 1 linha, vieram 300 mil. Erro de 300.000x.
--- Escolheu Index Scan (otimo para 1 linha) para buscar 300 mil linhas,
--- uma por uma. Plano escolhido com base numa mentira.
+-- Achou que vinha 1 linha. Vieram 300 mil.
+-- Escolheu o plano certo para 1 linha, nao para 300 mil.
 
 -- Atualiza as estatisticas.
 ANALYZE pedidos;
 
 EXPLAIN (ANALYZE)
 SELECT * FROM pedidos WHERE status = 'estornado';
--- Saida obtida:
---   Bitmap Heap Scan on pedidos (rows=297083) (actual ... rows=300000)
+-- Resultado:
+--   Bitmap Heap Scan (rows=297083) (actual ... rows=300000)
 --
--- Estimativa quase perfeita, e o plano MUDOU para Bitmap Heap Scan,
--- o caminho certo para "muitas linhas mas nao a maioria" (licao 02).
--- Neste dataset pequeno os tempos ficam parecidos; em tabelas grandes
--- com JOINs, um erro de estimativa assim vira query de minutos.
+-- Estimativa certa, plano certo.
 --
--- Licao: depois de cargas grandes (importacao, migration, backfill),
--- rode ANALYZE na tabela. Planos ruins "do nada" muitas vezes sao
--- estatisticas desatualizadas.
+-- Licao: depois de inserir muitos dados, rode ANALYZE.
 
 -- Desfaz o experimento.
 DELETE FROM pedidos WHERE status = 'estornado';
@@ -60,10 +49,10 @@ VACUUM ANALYZE pedidos;
 
 
 -- ---------------------------------------------------------------------
--- BONUS: indices que existem mas ninguem usa
+-- BONUS: indices que ninguem usa
 -- ---------------------------------------------------------------------
--- Em producao, rode isso para achar indices que so custam escrita e disco.
--- idx_scan = quantas vezes o indice foi usado desde o ultimo reset.
+-- Eles so ocupam espaco e deixam a escrita mais lenta.
+-- vezes_usado = 0 -> candidato a ser apagado.
 SELECT
     indexrelname                                   AS indice,
     idx_scan                                       AS vezes_usado,

@@ -1,3 +1,7 @@
+// 04 - Armadilha: buscar "id maior que o ultimo publicado".
+// Uma transacao lenta faz um aviso sumir para sempre.
+// Parte 2: buscar por "ainda nao publicado" nao perde nada.
+
 import { abrir, resetar, titulo, esvaziar, drenar, um, EX } from './lib.js'
 
 const { db, ch, fechar } = await abrir()

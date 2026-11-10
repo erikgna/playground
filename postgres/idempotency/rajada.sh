@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # =====================================================================
-# rajada.sh  -  10 requisicoes IGUAIS ao mesmo tempo, nas 3 versoes
+# rajada.sh - 10 pedidos IGUAIS ao mesmo tempo, nas 3 versoes
 # =====================================================================
 #
-# Simula um cliente "nervoso": manda a MESMA cobranca de R$ 100,
-# com a MESMA chave, 10 vezes em paralelo (como 10 cliques no botao,
-# ou 10 retries disparados juntos).
+# Simula um cliente que clica 10 vezes em "Pagar R$ 100",
+# sempre com a MESMA chave.
 #
-# Para cada versao da funcao, o script:
-#   1. Reseta o banco (saldo da Ana volta para 1000).
-#   2. Dispara 10 chamadas em paralelo.
+# Para cada versao:
+#   1. Reseta o banco (saldo da Ana = 1000).
+#   2. Manda os 10 pedidos juntos.
 #   3. Mostra quantos pagamentos foram criados e o saldo final.
 #
-# Resultado esperado de uma operacao idempotente:
-#   1 pagamento, saldo 900.
+# Certo: 1 pagamento, saldo 900.
 #
-# Rode da pasta postgres/idempotency:
+# Rode na pasta postgres/idempotency:
 #   ./rajada.sh
 # =====================================================================
 
@@ -24,7 +22,7 @@ set -euo pipefail
 CONTAINER=pg-idempotency
 VEZES=10
 
-# Atalho para rodar SQL no container. -t tira cabecalho, -A tira bordas.
+# Atalho para rodar SQL. -tA deixa a saida limpa.
 sql() {
     docker exec "$CONTAINER" psql -U postgres -d loja -tA -c "$1"
 }
@@ -40,9 +38,8 @@ rodar() {
     echo "chamada: $chamada  (x$VEZES em paralelo)"
     echo "respostas:"
 
-    # O "&" no fim joga cada chamada para rodar em segundo plano.
-    # Assim as 10 saem praticamente no mesmo instante.
-    # "wait" espera todas terminarem antes de seguir.
+    # "&" roda em segundo plano: os 10 saem juntos.
+    # "wait" espera todos terminarem.
     for _ in $(seq "$VEZES"); do
         sql "SELECT $chamada" | sed 's/^/  /' &
     done
