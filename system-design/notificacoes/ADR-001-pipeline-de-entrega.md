@@ -1,154 +1,110 @@
-# ADR-001: Pipeline de entrega de notificações com Postgres + outbox + RabbitMQ
+# ADR-001: Como entregar notificações
 
 - **Status:** Aceito
 - **Data:** 2026-10-22
-- **Contexto do design:** [`README.md`](README.md)
+- **Design completo:** [README.md](README.md) (tem glossário no fim)
 
-## Contexto
+> ADR = registro de uma decisão: o que escolhemos, por quê, e o que descartamos.
 
-Produtos internos chamam SES, FCM e Twilio direto dentro do request HTTP. Isso acopla a latência do
-produto à do provedor, perde mensagens quando o provedor falha, duplica mensagens quando o produto faz
-retry, e não deixa um lugar único para preferências, prioridade e status.
+## O problema
 
-Forças que a decisão precisa equilibrar:
+Hoje cada produto chama o provedor (e-mail, SMS, push) direto. Resultado:
 
-1. **Nenhuma perda** de notificação aceita, mesmo com broker ou provedor fora.
-2. **Sem duplicata do nosso lado**, mesmo com retry do cliente e reentrega do broker.
-3. **Isolamento de prioridade:** OTP em < 5 s p95 com campanha de 1 M em andamento.
-4. **Vazão:** 1.000/s sustentado, 5.000/s de pico.
-5. **Custo operacional** compatível com um time pequeno que já opera NestJS, Postgres e RabbitMQ.
+- Provedor lento deixa o produto lento.
+- Mensagens se perdem quando o provedor falha.
+- Mensagens chegam duplicadas quando o produto tenta de novo.
+- Não há um lugar único para preferências e status.
 
-O provedor não participa de transação nenhuma, então exactly-once ponta a ponta é impossível. A pergunta
-real é: onde fica a fonte da verdade, como o evento sai dela sem dual write, e como o reenvio fica
-inofensivo.
+**O que a solução precisa garantir:**
 
-## Decisão
+1. Nada aceito se perde.
+2. Nada é enviado duas vezes por culpa nossa.
+3. Código de login chega em até 5 s, mesmo durante campanha grande.
+4. Aguenta 1.000 envios/s (picos de 5.000).
+5. Um time pequeno consegue operar.
 
-1. **Postgres é a fonte da verdade.** `notifications`, `deliveries`, `delivery_attempts` e `outbox`
-   vivem no mesmo banco e são escritas na mesma transação.
-2. **Eventos saem pelo transactional outbox.** Um relay lê `outbox` com `FOR UPDATE SKIP LOCKED`,
-   publica no RabbitMQ com publisher confirms e só então marca `published_at`. Acordado por
-   `LISTEN/NOTIFY`, com polling de 1 s como rede de segurança.
-3. **RabbitMQ (quorum queues) é o transporte**, com uma fila por canal × prioridade, retry por filas de
-   espera com TTL, `x-delivery-limit` e DLQ.
-4. **At-least-once em todo salto + idempotência em todo consumidor:**
-   - API: `UNIQUE (tenant_id, idempotency_key)` + hash do corpo.
-   - Router: delivery com id determinístico `uuidv5(notification_id || channel)` + `ON CONFLICT DO NOTHING`.
-   - Worker: claim por `UPDATE ... WHERE status IN ('pending','retrying') RETURNING`.
-   - Webhook: `UNIQUE (provider, provider_event_id)` e transições só para frente.
-   - Provedor: `delivery_id` como chave de dedupe onde há suporte.
-5. **Mensagens carregam só ids.** O consumidor lê o estado atual no banco; mensagem velha ou repetida
-   não sobrescreve estado novo.
-6. **Três deployables** (`notification-api`, `dispatcher`, `channel-workers`) sobre um banco, com
-   fronteira de módulo dentro de cada um.
+O provedor é externo, então "exatamente uma vez" é impossível. A pergunta real é:
+**onde guardar a verdade, e como tornar a repetição inofensiva?**
+
+## A decisão
+
+1. **O banco (PostgreSQL) guarda a verdade.** Pedido, entregas e eventos são gravados juntos.
+2. **Eventos saem pela outbox.** Gravamos o evento numa tabela do banco. Um programa lê essa tabela,
+   publica na fila e só depois marca como publicado.
+3. **RabbitMQ transporta.** Uma fila por canal e urgência, com filas de espera para tentar de novo e
+   fila de erros (DLQ).
+4. **Toda etapa sabe ignorar repetição:**
+   - API: etiqueta única por pedido.
+   - Roteador: uma entrega por canal, no máximo.
+   - Entregador: só pega a tarefa se ninguém pegou antes.
+   - Webhook: cada aviso do provedor conta uma vez só.
+   - Provedor: recebe nossa etiqueta, quando aceita.
+5. **Mensagens na fila levam só o id.** Quem recebe lê o estado atual no banco. Mensagem velha não
+   estraga dado novo.
+6. **3 programas e 1 banco:** API, distribuidor e entregadores.
 
 ## Alternativas descartadas
 
-### A. Chamar o provedor de forma síncrona na API (status quo melhorado)
+### A. Continuar chamando o provedor direto (com retry)
+Não resolve lentidão, perda, prioridade nem preferências.
 
-Adicionar retry e timeout na chamada direta.
+### B. Gravar no banco e depois publicar na fila
+Se cair entre os dois passos, ou o evento some, ou aparece um evento sem dado. Já provado na POC
+`postgres/transactional-outbox`.
 
-- **Descartada porque:** a latência do `POST` continua sendo a do provedor; retry dentro do request
-  segura conexão e thread do produto; se o pod morre durante o retry, a mensagem some. Não resolve
-  prioridade nem preferências.
+### C. Kafka
+- **Bom em:** reler histórico, volume altíssimo, ordem.
+- **Descartado:** não precisamos disso. Tentar de novo com espera e separar urgência dariam muito
+  trabalho manual. O RabbitMQ já faz isso pronto.
+- **Reconsiderar se:** outros times precisarem reler o histórico, ou o volume passar de 50 mil/s.
 
-### B. Dual write: gravar no banco e publicar no broker na sequência
+### D. SQS/SNS (filas da AWS)
+- **Bom em:** zero manutenção, escala sozinho.
+- **Descartado:** espera máxima de 15 min (precisamos de 1 h). Ambiente local não se comporta igual
+  ao real.
+- **Reconsiderar se:** manter o RabbitMQ ficar caro demais.
 
-- **Descartada porque:** `postgres/transactional-outbox/01_dual_write.js` provou os dois modos de falha:
-  grava e cai antes do publish (evento perdido) ou publica e o banco rejeita (evento fantasma). Nenhuma
-  ordem das duas escritas é segura.
+### E. Usar só o banco como fila
+- **Bom em:** um sistema a menos.
+- **Descartado:** 5.000 consultas por segundo sobrecarregariam o banco. Teríamos que reinventar uma fila.
+- **Usado em parte:** o agendamento funciona assim, porque o volume é baixo e precisa ser cancelável.
 
-### C. Kafka (MSK) como log central
+### F. Motor de workflow (Temporal, Step Functions)
+Pesado demais para um fluxo de 2 etapas. Step Functions custaria mais que banco + fila juntos.
 
-- **Prós reais:** replay de histórico, vazão muito acima da necessária, ordem por partição.
-- **Descartada porque:**
-  - Ack é por offset da partição, não por mensagem. Uma mensagem que precisa esperar 10 min para retry
-    bloqueia a partição ou exige tópicos de retry e consumidores extras, que reconstroem à mão o que o
-    RabbitMQ já tem (TTL + DLX).
-  - Isolamento de prioridade exige tópicos e consumer groups separados; o mesmo que filas, com mais
-    peças.
-  - Paralelismo limitado ao número de partições; escalar worker além disso exige reparticionar.
-  - Replay não é requisito: o histórico está em `deliveries`.
-  - Continua precisando de outbox (Kafka também não participa da transação do Postgres).
-- **Reabrir se:** outros times precisarem consumir o stream de status com replay, ou vazão passar de
-  ~50 k/s.
+### G. Microsserviços, cada um com seu banco
+Um pedido simples viraria uma coordenação entre vários serviços. O time e o volume não justificam.
+- **Reconsiderar se:** times diferentes passarem a cuidar de partes diferentes.
 
-### D. SQS + SNS (gerenciado AWS)
+### H. Plugin de mensagem atrasada do RabbitMQ
+A mensagem fica em um só servidor, não dá para cancelar nem consultar.
 
-- **Prós reais:** zero operação de broker, escala automática, DLQ nativa.
-- **Descartada porque:**
-  - Backoff com degraus (10 s, 1 min, 10 min, 1 h) passa do limite de 15 min do `DelaySeconds` e do
-    `VisibilityTimeout` usado como retry fica acoplado ao tempo de processamento.
-  - Standard queue já entrega duplicata e fora de ordem; FIFO tem limite de vazão por grupo e custo
-    maior. Idempotência continua obrigatória do mesmo jeito.
-  - Ambiente local (LocalStack) diverge do comportamento real; o RabbitMQ local é o mesmo de produção.
-  - Continua precisando de outbox.
-- **Reabrir se:** o custo de operar Amazon MQ virar problema maior que o de adaptar o retry.
-
-### E. Fila só no Postgres (`SELECT ... FOR UPDATE SKIP LOCKED` como broker)
-
-- **Prós reais:** um sistema a menos, transação única até o claim, sem outbox.
-- **Descartada porque:**
-  - Workers fazendo polling em `deliveries` a 5.000/s geram carga constante de leitura e locks no
-    primário, competindo com a ingestão.
-  - Prioridade, backoff e DLQ viram colunas e queries que reimplementam um broker.
-  - Linhas atualizadas em alta taxa geram bloat e pressão no autovacuum na tabela mais quente.
-- **Aproveitado em parte:** o scheduler usa exatamente esse padrão para `scheduled_at`, onde a taxa é
-  baixa e a capacidade de cancelar/editar uma linha vale mais que a latência.
-
-### F. Workflow engine (Temporal, Step Functions)
-
-- **Prós reais:** retries, timers e histórico prontos; visualização de cada execução.
-- **Descartada porque:** o fluxo tem duas etapas (rotear, entregar) e uma máquina de estados de 9
-  estados. O engine adiciona um cluster (ou custo por transição) e um modelo de programação novo para
-  um problema que `deliveries.status` resolve. Step Functions cobra por transição de estado: em 50 M
-  entregas/mês com ~4 transições cada, o custo supera o do RDS + Amazon MQ juntos.
-
-### G. Microsserviço por domínio (templates, preferências, entrega, inbox), cada um com seu banco
-
-- **Descartada porque:** aceitar a notificação, resolver preferências e criar deliveries precisaria de
-  saga entre serviços para algo que hoje é uma transação local. Times e cargas não justificam: a única
-  dimensão que escala diferente é o envio por canal, e ela já está isolada em `channel-workers`.
-- **Reabrir se:** times diferentes passarem a ser donos de templates ou inbox com ciclos de deploy
-  independentes.
-
-### H. Plugin `rabbitmq_delayed_message_exchange` para agendamento e retry
-
-- **Descartada porque:** a mensagem atrasada fica em um único nó (não replicada como quorum queue), não
-  é cancelável e não aparece em query. Agendamento precisa ser cancelável; o banco já tem a linha.
-
-### I. Garantir ordem por usuário (consistent hash exchange / single active consumer)
-
-- **Descartada porque:** limita paralelismo a uma partição por usuário e um usuário quente (campanha)
-  trava a fila dele. Nenhum caso de uso atual depende de ordem; quem precisar usa `scheduled_at` ou
-  sequência no conteúdo.
+### I. Garantir ordem por usuário
+Trava o paralelismo. Nada hoje precisa de ordem.
 
 ## Consequências
 
-**Positivas**
+**Boas**
 
-- Broker pode ser perdido por completo: a outbox acumula e drena na volta; deliveries pendentes podem
-  ser republicadas a partir do banco.
-- Toda duplicata (cliente, relay, broker, webhook) cai em uma checagem de `UNIQUE` ou `UPDATE`
-  condicional, testável com Postgres real.
-- OTP e campanha não disputam fila nem cota.
-- Mesmo stack das POCs e do backend existente; o time não aprende ferramenta nova para operar.
+- A fila pode cair inteira: o banco guarda tudo e reenvia depois.
+- Toda repetição é barrada por uma regra simples no banco, fácil de testar.
+- Login e marketing não brigam por espaço.
+- O time já conhece todas as ferramentas.
 
-**Negativas e como mitigamos**
+**Ruins (e como lidamos)**
 
-| Consequência | Mitigação |
+| Problema | O que fazemos |
 |---|---|
-| Dois sistemas para operar (RDS + Amazon MQ) | Ambos gerenciados; alertas na idade da outbox e na profundidade das filas |
-| Relay adiciona 50–200 ms | Dentro do budget de 5 s; `LISTEN/NOTIFY` evita esperar o poll |
-| Postgres é gargalo de escrita (~25 k writes/s no pico) | Batch no router, particionamento mensal, réplica para leitura; reavaliar ao passar de 60% de CPU no primário |
-| ~21 filas para monitorar (8 principais, 8 DLQs, 4 de retry, 1 do router) | Declaradas por código na subida do worker; dashboard por padrão de nome |
-| Duplicata residual quando o provedor não deduplica e a resposta se perde | Aceita e documentada como não objetivo; medida por `provider_requests_total{outcome="timeout"}` |
-| Schema compartilhado entre três deployables | Migrations expand/contract obrigatórias |
+| Dois sistemas para cuidar (banco + fila) | Ambos gerenciados pela AWS; alarmes |
+| Outbox adiciona 0,05–0,2 s | Cabe nos 5 s; um "aviso" acorda o leitor na hora |
+| Banco pode virar gargalo | Gravações em lote, tabelas divididas por mês, cópia para leitura |
+| ~21 filas para monitorar | Criadas pelo código; painel automático |
+| Provedor sem etiqueta pode duplicar após timeout | Aceito e medido |
+| 3 programas usam as mesmas tabelas | Mudanças no banco sempre em etapas |
 
-## Critérios para revisitar esta decisão
+## Quando rever esta decisão
 
-- Vazão sustentada acima de 20 k entregas/s ou CPU do primário acima de 60% por uma semana.
-- Um segundo consumidor precisar de replay do stream de status (aponta para Kafka na saída, mantendo
-  o resto).
-- Um caso de uso de negócio exigir ordem por usuário.
-- Custo de Amazon MQ + horas de operação superar o de SQS com o retry adaptado.
+- Volume acima de 20 mil envios/s, ou banco acima de 60% de CPU por uma semana.
+- Alguém precisar reler o histórico de eventos (sinal para Kafka).
+- Algum caso de uso exigir ordem.
+- Fila da AWS ficar mais barata que manter o RabbitMQ.
