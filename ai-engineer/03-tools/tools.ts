@@ -1,36 +1,36 @@
 // =============================================================================
-// tools.ts — Tópico 3: Tool / Function Calling
+// tools.ts — Tópico 3: Ferramentas
 //
-// O modelo nunca executa nada. Ele só PEDE ("chame buscar_pedido com id 42").
-// Quem executa é este arquivo, que devolve o resultado e chama o modelo de novo:
+// O modelo não executa nada. Ele só PEDE ("busque o pedido 1001").
+// Este arquivo executa, devolve o resultado e chama o modelo de novo:
 //
-//   pergunta ──▶ modelo ──▶ tool_use ──▶ executa ──▶ tool_result ──▶ modelo ──▶ ...
-//                                                          até stop_reason = end_turn
+//   pergunta → modelo → pedido → executa → resultado → modelo → ...
+//                                          até o modelo terminar (end_turn)
 //
 //   npm run ask -- "qual o status do pedido 1001?"
-//   npm run ask -- "compare os pedidos 1001 e 1002"     # duas chamadas em paralelo
-//   npm run ask -- "onde está o pedido 9999?"           # erro devolvido ao modelo
+//   npm run ask -- "compare os pedidos 1001 e 1002"     # duas buscas de uma vez
+//   npm run ask -- "onde está o pedido 9999?"           # pedido que não existe
 //   npm run ask -- "quanto é 17 x 23?"                  # não precisa de ferramenta
 // =============================================================================
 
 import Anthropic from "@anthropic-ai/sdk";
 
-// "Banco de dados" falso. Numa aplicação real, seria sua API ou seu banco.
+// "Banco de dados" de mentira. Num app real, seria seu banco ou sua API.
 const ORDERS: Record<string, { status: string; total: number; previsao: string }> = {
   "1001": { status: "enviado", total: 189.9, previsao: "2026-11-14" },
   "1002": { status: "aguardando pagamento", total: 49.9, previsao: "—" },
 };
 
-// --- 1. Definição da ferramenta ----------------------------------------------
-// O modelo só vê isto: nome, descrição e schema. Não vê o código da função.
-// A descrição diz o que faz, QUANDO usar e o que devolve.
+// --- 1. Descrição da ferramenta -----------------------------------------------
+// O modelo só vê isto: nome, descrição e o que a ferramenta recebe.
+// Ele NÃO vê o código. A descrição diz o que faz e QUANDO usar.
 const TOOLS: Anthropic.Tool[] = [
   {
     name: "buscar_pedido",
     description:
       "Busca um pedido da loja pelo número e devolve status, valor total e previsão de entrega. " +
       "Use sempre que o usuário perguntar sobre um pedido específico; não chute o status.",
-    strict: true, // argumentos garantidos pelo schema (mesmo mecanismo do structured output)
+    strict: true, // garante que o pedido do modelo segue o formato abaixo
     input_schema: {
       type: "object",
       properties: { id: { type: "string", description: "Número do pedido, só dígitos. Ex.: 1001" } },
@@ -40,9 +40,9 @@ const TOOLS: Anthropic.Tool[] = [
   },
 ];
 
-// --- 2. Execução --------------------------------------------------------------
-// Erro esperado vira resultado com `is_error: true` e uma dica, não exceção:
-// o modelo lê a mensagem e reage (pede outro id, avisa o usuário).
+// --- 2. Execução -----------------------------------------------------------------
+// Se o pedido não existe, não quebramos o programa: devolvemos um erro com uma
+// dica (`is_error: true`). O modelo lê e decide o que fazer.
 function runTool(call: Anthropic.ToolUseBlock): Anthropic.ToolResultBlockParam {
   const { id } = call.input as { id: string };
   const order = ORDERS[id];
@@ -52,12 +52,12 @@ function runTool(call: Anthropic.ToolUseBlock): Anthropic.ToolResultBlockParam {
     : { type: "tool_result", tool_use_id: call.id, is_error: true, content: `Pedido ${id} não existe. Pedidos válidos têm 4 dígitos.` };
 }
 
-// --- 3. O ciclo ---------------------------------------------------------------
+// --- 3. O ciclo: perguntar → executar → devolver → repetir -----------------------
 async function ask(question: string) {
   const client = new Anthropic();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: question }];
 
-  for (let round = 1; round <= 5; round++) { // limite: um modelo confuso não roda para sempre
+  for (let round = 1; round <= 5; round++) { // no máximo 5 rodadas, para não rodar para sempre
     const msg = await client.messages.create({
       model: "claude-opus-5-5",
       max_tokens: 16000,
@@ -67,16 +67,17 @@ async function ask(question: string) {
     });
     console.log(`rodada ${round}: stop=${msg.stop_reason} | in ${msg.usage.input_tokens} | out ${msg.usage.output_tokens}`);
 
-    // A resposta INTEIRA volta para o histórico (tool_use e thinking inclusos).
-    // A API é stateless: cada rodada reenvia tudo.
+    // Guarda a resposta INTEIRA no histórico.
+    // O modelo não tem memória: a cada rodada reenviamos tudo.
     messages.push({ role: "assistant", content: msg.content });
 
+    // Não pediu ferramenta? Então terminou: mostra a resposta.
     if (msg.stop_reason !== "tool_use") {
       for (const b of msg.content) if (b.type === "text") console.log(`\n${b.text}`);
       return;
     }
 
-    // Um tool_result para CADA tool_use, todos na mesma mensagem de role "user".
+    // Executa CADA pedido e devolve todos os resultados juntos.
     const calls = msg.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     messages.push({ role: "user", content: calls.map(runTool) });
   }

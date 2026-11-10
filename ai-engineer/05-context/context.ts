@@ -1,19 +1,19 @@
 // =============================================================================
 // context.ts — Tópico 5: Context Engineering
 //
-// O modelo não lembra de nada entre chamadas. Tudo que ele "sabe" sobre você
-// está no contexto que ESTE arquivo monta:
+// O modelo não lembra de nada. Tudo que ele "sabe" sobre você vem do que
+// ESTE arquivo monta e envia a cada chamada:
 //
-//   system   = instruções + memória de longo prazo (memory.json) + resumo do passado
-//   messages = histórico recente (memória de curto prazo)
+//   system   = regras + memória de longo prazo (memory.json) + resumo do passado
+//   messages = a conversa atual (memória de curto prazo)
 //
-// Quando o histórico passa de COMPACT_AT tokens, ele vira um resumo (compactação).
+// Quando a conversa fica grande (COMPACT_AT tokens), ela vira um resumo.
 //
 //   npm start
-//   > meu nome é Ana, moro em Curitiba e programo em Go   (o modelo chama `lembrar`)
-//   > /contexto        mostra o que vai na próxima chamada, e quantos tokens custa
-//   > /compactar       força a compactação agora
-//   > /sair            e depois `npm start` de novo: a memória de longo prazo continua
+//   > meu nome é Ana, moro em Curitiba e programo em Go   (o modelo salva com `lembrar`)
+//   > /contexto        mostra o que o modelo vai ler, e quantos tokens custa
+//   > /compactar       resume a conversa agora
+//   > /sair            e depois `npm start` de novo: ele ainda lembra de você
 // =============================================================================
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -22,25 +22,25 @@ import * as readline from "node:readline";
 
 const MODEL = "claude-opus-5-5";
 const MEMORY_FILE = "memory.json";
-const COMPACT_AT = 3_000; // tokens de entrada. Baixo de propósito, para ver acontecer. Na vida real: bem mais.
+const COMPACT_AT = 3_000; // tamanho para resumir. Baixo de propósito, para ver acontecer logo.
 
 const client = new Anthropic();
 
 // --- 1. Memória de longo prazo ------------------------------------------------
-// Fica fora do modelo, num arquivo. Sobrevive ao fim da conversa.
-// Chave → valor: salvar "cidade" de novo SUBSTITUI o valor antigo. É assim que
-// este exemplo evita memória conflitante ("moro em SP" e depois "moro no RJ").
+// Fica num arquivo, fora do modelo. Continua existindo depois que o chat fecha.
+// Cada fato tem uma chave: salvar "cidade" de novo SUBSTITUI o valor antigo.
+// Assim não ficam dois fatos brigando ("mora em SP" e "mora no RJ").
 type Memory = Record<string, { valor: string; em: string }>;
 
 const loadMemory = (): Memory => (existsSync(MEMORY_FILE) ? JSON.parse(readFileSync(MEMORY_FILE, "utf8")) : {});
 
 function saveFact(chave: string, valor: string) {
   const mem = loadMemory();
-  mem[chave] = { valor, em: new Date().toISOString().slice(0, 10) }; // a data ajuda a julgar se o fato envelheceu
+  mem[chave] = { valor, em: new Date().toISOString().slice(0, 10) }; // a data ajuda a saber se o fato ficou velho
   writeFileSync(MEMORY_FILE, JSON.stringify(mem, null, 2));
 }
 
-// O modelo decide o que vale guardar, chamando esta ferramenta (tópico 3).
+// O próprio modelo decide o que vale guardar, chamando esta ferramenta (tópico 3).
 const TOOLS: Anthropic.Tool[] = [
   {
     name: "lembrar",
@@ -61,10 +61,10 @@ const TOOLS: Anthropic.Tool[] = [
   },
 ];
 
-// --- 2. Montagem do contexto ---------------------------------------------------
-// A memória de longo prazo entra no system UMA vez: no início da sessão e depois
-// de cada compactação. Fatos salvos no meio da sessão já estão no histórico.
-// Mexer no system a cada turno invalidaria o cache e os blocos de thinking.
+// --- 2. Montando o que o modelo lê ------------------------------------------------
+// A memória entra nas regras (system) só no início e depois de cada resumo.
+// Fatos salvos no meio da conversa já estão no histórico.
+// Mudar o system a cada mensagem deixaria tudo mais caro (perde o cache).
 let summary = ""; // resumo do que já foi compactado
 const messages: Anthropic.MessageParam[] = []; // memória de curto prazo
 let system = buildSystem();
@@ -82,7 +82,7 @@ function buildSystem(): string {
     .join("\n\n");
 }
 
-// --- 3. Um turno de conversa (com o ciclo de ferramentas do tópico 3) -----------
+// --- 3. Uma mensagem do usuário (com o ciclo de ferramentas do tópico 3) ---------
 async function turn(text: string) {
   const start = messages.length;
   messages.push({ role: "user", content: text });
@@ -97,14 +97,14 @@ async function turn(text: string) {
       messages,
     });
     if (msg.stop_reason === "refusal") {
-      messages.splice(start); // desfaz o turno inteiro
+      messages.splice(start); // desfaz essa mensagem inteira
       return console.log("(recusado)");
     }
     messages.push({ role: "assistant", content: msg.content });
     for (const b of msg.content) if (b.type === "text") console.log(b.text);
 
     if (msg.stop_reason !== "tool_use") {
-      // input_tokens = tamanho do contexto que acabou de ser enviado
+      // input_tokens = tamanho de tudo que acabou de ser enviado
       console.log(`[contexto: ${msg.usage.input_tokens} tokens | ${messages.length} mensagens | compacta acima de ${COMPACT_AT}]`);
       if (msg.usage.input_tokens > COMPACT_AT) await compact();
       return;
@@ -121,13 +121,13 @@ async function turn(text: string) {
   }
 }
 
-// --- 4. Compactação --------------------------------------------------------------
-// Troca o histórico inteiro por um resumo. Perde detalhe, ganha espaço.
-// O resumo anterior entra junto, então o resumo vai "rolando" pela conversa.
+// --- 4. Resumir a conversa (compactação) -------------------------------------------
+// Troca a conversa inteira por um resumo. Perde detalhes, ganha espaço.
+// O resumo anterior entra junto, então nada importante se perde entre resumos.
 async function compact() {
   if (!messages.length) return console.log("(nada para compactar)");
 
-  // Só o texto: thinking, tool_use e tool_result não interessam ao resumo.
+  // Pega só o texto da conversa: pensamentos e chamadas de ferramenta não ajudam o resumo.
   const transcript = messages
     .map((m) => {
       const text =
@@ -160,13 +160,13 @@ async function compact() {
 
   const before = messages.length;
   summary = text;
-  messages.length = 0; // esvazia o histórico
-  system = buildSystem(); // novo começo: memória (recarregada do disco) + resumo
+  messages.length = 0; // apaga a conversa
+  system = buildSystem(); // recomeça com: memória (lida do arquivo) + resumo
   console.log(`\n[compactado: ${before} mensagens → resumo]\n${summary}`);
 }
 
-// --- 5. Ver o contexto -------------------------------------------------------------
-// countTokens é grátis. O "(próxima pergunta)" no fim simula a próxima chamada.
+// --- 5. Ver o que o modelo vai ler ---------------------------------------------------
+// Contar tokens é grátis. O "(próxima pergunta)" simula a próxima mensagem.
 async function showContext() {
   const { input_tokens } = await client.messages.countTokens({
     model: MODEL,
@@ -178,7 +178,7 @@ async function showContext() {
   console.log(`histórico: ${messages.length} mensagens | próxima chamada: ~${input_tokens} tokens`);
 }
 
-// --- CLI ---------------------------------------------------------------------------
+// --- Linha de comando ---------------------------------------------------------------
 console.log(`memória de longo prazo: ${Object.keys(loadMemory()).length} fatos em ${MEMORY_FILE}`);
 console.log("comandos: /contexto  /compactar  /sair");
 

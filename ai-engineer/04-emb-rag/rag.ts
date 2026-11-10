@@ -1,17 +1,12 @@
 // =============================================================================
-// rag.ts — Tópico 4: Embeddings & RAG ("chat with my notes"), sem framework
+// rag.ts — Tópico 4: Embeddings e RAG (perguntar sobre suas notas)
 //
-// O pipeline inteiro em um arquivo:
+//   PREPARAR (uma vez)   notas .md → pedaços → números (embeddings) → index.json
+//   PERGUNTAR (sempre)   pergunta → números → acha os 3 pedaços mais parecidos
+//                        → manda pedaços + pergunta para o Claude → resposta
 //
-//   INDEXAR (uma vez)    notas .md ──▶ chunks ──▶ embeddings ──▶ index.json
-//   PERGUNTAR (sempre)   pergunta ──▶ embedding ──▶ top-k por similaridade
-//                                  ──▶ chunks no prompt ──▶ Claude responde
-//
-// Embeddings: modelo local "nomic-embed-text" via Ollama (grátis, offline).
-//   A Anthropic não tem endpoint de embeddings; em produção use Voyage AI,
-//   OpenAI etc. Só troque a função embed(): o resto do pipeline não muda.
-// "Vector store": um array em memória salvo em index.json. pgvector/Chroma
-//   fazem a mesma coisa (guardar vetores + buscar os mais próximos) em escala.
+// Os embeddings são gerados pelo "nomic-embed-text", que roda de graça no seu
+// computador via Ollama. O "banco de vetores" aqui é só um arquivo JSON.
 //
 //   npm run index                               # gera index.json
 //   npm run search -- "como deixo o pão fofo?"  # só a busca (sem Claude)
@@ -26,28 +21,27 @@ const NOTES_DIR = "notes";
 const INDEX_FILE = "index.json";
 const EMBED_MODEL = "nomic-embed-text";
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
-const TOP_K = 3;
+const TOP_K = 3; // quantos pedaços mandar para o Claude
 
 type Chunk = { source: string; text: string; vector: number[] };
 
-// --- 1. Chunking ------------------------------------------------------------
-// Estratégia: um chunk por seção "## " do Markdown. Cada chunk leva o título
-// da nota e da seção junto, para não perder o contexto ("Forno" sozinho não
-// diz de que receita é).
+// --- 1. Cortar em pedaços ------------------------------------------------------
+// Um pedaço por seção "## " da nota. Cada pedaço leva o título da nota e da
+// seção, para fazer sentido sozinho ("Forno" sozinho não diz de que receita é).
 function chunkMarkdown(file: string, content: string): { source: string; text: string }[] {
   const title = content.match(/^# (.+)$/m)?.[1] ?? file;
-  const sections = content.split(/^## /m).slice(1); // [0] é o título, antes da 1ª seção
+  const sections = content.split(/^## /m).slice(1); // ignora o que vem antes da 1ª seção
   return sections.map((section) => {
     const [heading, ...body] = section.trim().split("\n");
     return { source: `${file} > ${heading}`, text: `${title} > ${heading}\n${body.join("\n").trim()}` };
   });
 }
 
-// --- 2. Embeddings ----------------------------------------------------------
-// Texto → vetor de 768 números. Textos com significado parecido viram vetores
-// que apontam para direções parecidas, mesmo sem palavras em comum.
-// O nomic-embed-text foi treinado com prefixos: "search_document:" para o que
-// será indexado e "search_query:" para a pergunta.
+// --- 2. Texto → números (embeddings) -----------------------------------------
+// Cada texto vira uma lista de 768 números. Textos com significado parecido
+// viram números parecidos, mesmo sem palavras em comum.
+// Este modelo pede um prefixo: "search_document:" para as notas e
+// "search_query:" para a pergunta.
 async function embed(texts: string[], kind: "search_document" | "search_query"): Promise<number[][]> {
   const res = await fetch(`${OLLAMA_URL}/api/embed`, {
     method: "POST",
@@ -58,8 +52,8 @@ async function embed(texts: string[], kind: "search_document" | "search_query"):
   return data.embeddings;
 }
 
-// --- 3. Similaridade --------------------------------------------------------
-// Cosseno do ângulo entre os vetores: 1 = mesma direção, 0 = sem relação.
+// --- 3. Quão parecidos são dois textos? ---------------------------------------
+// Similaridade de cosseno: perto de 1 = muito parecidos, perto de 0 = sem relação.
 function cosine(a: number[], b: number[]): number {
   let dot = 0, na = 0, nb = 0;
   for (let i = 0; i < a.length; i++) {
@@ -70,7 +64,7 @@ function cosine(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-// --- Indexação --------------------------------------------------------------
+// --- Preparar o índice -------------------------------------------------------
 async function buildIndex() {
   const files = (await readdir(NOTES_DIR)).filter((f) => f.endsWith(".md"));
   const pieces = [];
@@ -83,9 +77,9 @@ async function buildIndex() {
   console.log(`${files.length} notas → ${index.length} chunks → vetores de ${vectors[0].length} dimensões → ${INDEX_FILE}`);
 }
 
-// --- Retrieval --------------------------------------------------------------
-// Busca exata: compara a pergunta com TODOS os chunks. Ok para centenas de
-// chunks. Vector stores usam índices aproximados (HNSW) para milhões.
+// --- Buscar -------------------------------------------------------------------
+// Compara a pergunta com TODOS os pedaços e pega os mais parecidos.
+// Funciona bem para centenas de pedaços. Para milhões, use um banco de vetores.
 async function retrieve(question: string, k = TOP_K) {
   const index: Chunk[] = JSON.parse(await readFile(INDEX_FILE, "utf8"));
   const [q] = await embed([question], "search_query");
@@ -95,9 +89,9 @@ async function retrieve(question: string, k = TOP_K) {
     .slice(0, k);
 }
 
-// --- Geração ancorada no contexto ------------------------------------------
-// O modelo não "sabe" das notas. Os chunks recuperados entram no prompt, e o
-// system prompt manda responder só com base neles, citando a fonte.
+// --- Responder usando só o que foi encontrado ---------------------------------
+// O Claude não conhece suas notas. Os pedaços encontrados vão no prompt, e as
+// regras mandam: usar só eles, citar a fonte e admitir quando não souber.
 const SYSTEM = `Você responde perguntas sobre as notas pessoais do usuário.
 Use apenas os trechos em <notas>. Se a resposta não estiver neles, diga que não encontrou nas notas, sem completar com conhecimento geral.
 Cite a fonte de cada afirmação entre colchetes, como [arquivo.md > Seção].
@@ -116,6 +110,8 @@ async function ask(question: string) {
     messages: [{ role: "user", content: `<notas>\n${context}\n</notas>\n\nPergunta: ${question}` }],
   });
 
+  // Mostra primeiro o que foi encontrado: se a resposta sair errada,
+  // dá para ver se o problema foi a busca ou a resposta.
   console.log("contexto recuperado:");
   for (const h of hits) console.log(`  ${h.score.toFixed(3)}  ${h.source}`);
   console.log();
@@ -124,7 +120,7 @@ async function ask(question: string) {
   console.log(`\n[in ${msg.usage.input_tokens} | out ${msg.usage.output_tokens} | stop=${msg.stop_reason}]`);
 }
 
-// --- CLI --------------------------------------------------------------------
+// --- Linha de comando ---------------------------------------------------------
 const [cmd, ...rest] = process.argv.slice(2);
 const question = rest.join(" ");
 if (cmd === "index") await buildIndex();

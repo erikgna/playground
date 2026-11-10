@@ -1,6 +1,6 @@
 # 02-prompt-json
 
-Exemplo simples do tópico 2 ([Prompting & Structured Output](../02-prompting-structured-output.md)), em um arquivo (`extract.ts`): system prompt, um exemplo few-shot, `effort` e structured output com Zod. A versão completa está no [`chat-cli`](../chat-cli/).
+Exemplo do tópico 2 ([Instruções e dados organizados](../02-prompting-structured-output.md)): transforma a mensagem de um cliente em JSON organizado.
 
 ```sh
 npm install
