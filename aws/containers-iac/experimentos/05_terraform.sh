@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Experimento 05: confere a infraestrutura sem conta na AWS.
+# Usa senhas falsas, lista o que seria criado, roda os testes e testa os próprios testes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export AWS_ACCESS_KEY_ID=fake AWS_SECRET_ACCESS_KEY=fake
@@ -30,10 +32,12 @@ echo
 echo "=== testes (mock_provider) ==="
 ./tf.sh test 2>&1 | grep -E 'run "|Success|Failure'
 
+# Estraga um arquivo de propósito, roda os testes e mostra qual teste pegou o erro.
+# Depois desfaz a mudança.
 mutar() {
   local nome=$1 arquivo=$2 de=$3 para=$4
   cp "infra/$arquivo" "infra/$arquivo.orig"
-  sed -i '' "s|$de|$para|" "infra/$arquivo"
+  sed "s|$de|$para|" "infra/$arquivo.orig" > "infra/$arquivo"
   if cmp -s "infra/$arquivo" "infra/$arquivo.orig"; then
     echo "$nome: mutacao nao aplicou"
   else

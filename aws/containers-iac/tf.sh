@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Roda o Terraform dentro de um container (não precisa instalar nada).
+# Uso: ./tf.sh plan
 set -euo pipefail
 docker run --rm -i \
   -v "$(cd "$(dirname "$0")" && pwd)/infra:/infra" -w /infra \

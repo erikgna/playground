@@ -1,313 +1,260 @@
-# POC: Containerizar os serviços e provisionar infraestrutura com Terraform
+# Containers e infraestrutura na AWS
 
-Checklist das Semanas 9–10 (AWS e infraestrutura) do plano de estudos.
+**Em uma frase:** pegamos um sistema pequeno de notificações, colocamos cada parte dentro de um
+container e escrevemos em código tudo o que ele precisaria para rodar na AWS.
 
-> Containerizar os serviços e provisionar infraestrutura com Terraform ou AWS CDK.
+Nada é criado na AWS de verdade. Tudo roda no seu computador.
 
-Os serviços são uma versão mínima da plataforma de `system-design/notificacoes`: `api` (ingestão com
-idempotência + outbox), `dispatcher` (relay da outbox com `SKIP LOCKED` e publisher confirms), `worker`
-(consumidor com ack manual) e `migrate` (tarefa avulsa). Node puro, sem framework: o assunto aqui é o
-container e a infraestrutura, não o NestJS.
+---
 
-Stack: Node 24, `pg` 8, `amqplib` 0.10, PostgreSQL 16, RabbitMQ 4.1, Docker 29 (containerd image store),
-Terraform 1.13.3 (em container), provider AWS 6.x.
+## Palavras que você vai ver
 
-Tudo roda localmente. Nenhum recurso é criado na AWS: o `plan` usa credenciais falsas e os testes usam
-`mock_provider`.
+| Palavra | O que significa |
+|---|---|
+| **Container** | Um pacote com o programa e tudo o que ele precisa. Roda igual em qualquer máquina. |
+| **Imagem** | O molde do container. Você monta uma vez e cria quantos containers quiser. |
+| **Dockerfile** | A receita para montar a imagem. |
+| **Docker Compose** | Liga vários containers juntos no seu computador. |
+| **AWS** | A nuvem da Amazon: computadores e serviços que você aluga. |
+| **Terraform** | Ferramenta onde você escreve "quero uma rede, um banco, um servidor..." e ela cria tudo. Isso se chama **infraestrutura como código**. |
+| **Banco (PostgreSQL)** | Onde os dados ficam guardados. |
+| **Fila (RabbitMQ)** | Uma lista de tarefas esperando alguém fazer. |
+| **Health check** | Uma pergunta automática, repetida de tempos em tempos: "você está bem?". |
+| **SIGTERM / SIGKILL** | Avisos para um programa parar. SIGTERM = "por favor, encerre". SIGKILL = "pare agora", sem chance de terminar nada. |
+
+---
+
+## O sistema
+
+São quatro programas. Todos usam a mesma imagem.
+
+| Programa | O que faz |
+|---|---|
+| `api` | Recebe o pedido "mande esta notificação" e guarda no banco. |
+| `dispatcher` | Olha o banco e coloca os pedidos novos na fila. |
+| `worker` | Pega um pedido da fila e entrega (aqui a entrega é de mentira). |
+| `migrate` | Cria as tabelas do banco. Roda uma vez e termina. |
+
+```
+cliente → api → banco → dispatcher → fila → worker → "entregue!"
+```
+
+**Por que a API não manda direto para a fila?** Porque, se a fila cair, a API continua funcionando.
+O pedido fica guardado no banco e sai depois. Esse truque se chama **outbox** ("caixa de saída").
+
+**E se o cliente mandar o mesmo pedido duas vezes?** Cada pedido tem uma chave única
+(`Idempotency-Key`). Se a chave já existe, a API não cria outro. Isso se chama **idempotência**.
+
+---
+
+## Como rodar
+
+Precisa só do Docker.
 
 ```bash
-docker compose up -d --build --wait
-./experimentos/01_imagens.sh
-./experimentos/02_sinais.sh
-./experimentos/03_dependencias.sh
-./experimentos/04_encerramento_worker.sh
-./experimentos/05_terraform.sh
+docker compose up -d --build --wait     # liga banco, fila e os 4 programas
+./experimentos/01_imagens.sh            # compara 3 jeitos de montar a imagem
+./experimentos/02_sinais.sh             # testa como o container desliga
+./experimentos/03_dependencias.sh       # derruba o banco e a fila para ver o que acontece
+./experimentos/04_encerramento_worker.sh # desliga o worker no meio do trabalho
+./experimentos/05_terraform.sh          # confere e testa a infraestrutura da AWS
 ```
 
+## Pastas
+
 ```
-app/                    um código, uma imagem, quatro comandos (api, dispatcher, worker, migrate)
-  Dockerfile            node:24-alpine multi-stage, usuário node
-  Dockerfile.distroless distroless nonroot, sem shell
-  Dockerfile.ingenuo    o que não fazer, para comparar
-infra/                  Terraform: VPC, ALB, ECS Fargate, RDS, Amazon MQ, ECR, Secrets Manager, IAM
-  tests/                terraform test com mock_provider
-tf.sh                   terraform via docker (hashicorp/terraform:1.13.3)
-experimentos/           os scripts que geram as tabelas abaixo
+app/           o código dos 4 programas
+  Dockerfile              a receita boa (usada de verdade)
+  Dockerfile.distroless   uma receita ainda menor, mas sem terminal
+  Dockerfile.ingenuo      a receita ruim, para comparar
+infra/         a infraestrutura da AWS em Terraform
+  tests/       testes da infraestrutura (com uma AWS de mentira)
+experimentos/  os scripts que geram os resultados abaixo
+tf.sh          roda o Terraform dentro de um container
 ```
 
 ---
 
-## 1. Decisões
+## O que aprendemos
 
-| Decisão | Escolha | Por quê | Alternativa descartada |
+### 1. Montar uma imagem pequena e segura
+
+Comparamos três receitas:
+
+| Receita | Tamanho para baixar | Roda como administrador? | Tem terminal? |
 |---|---|---|---|
-| IaC | Terraform | Já é o que o design de notificações e o `getjar-infrastructure` usam; `plan` explícito e testável offline | CDK: gera CloudFormation, `cdk synth` não testa nada sem conta; mais uma camada (TS → CFN → AWS) para depurar |
-| Runtime | ECS Fargate | Segue o `init.md` (não começar por Kubernetes); sem nó para gerenciar | EKS + KEDA do design (seção 5.2). **Diverge do design**: o design precisa de um ADR registrando a troca |
-| Imagens | uma imagem, `command` diferente por serviço | Um build, uma tag, deploy atômico das quatro peças; o código é compartilhado (`lib.js`) | uma imagem por serviço: 4 builds e 4 tags que podem divergir |
-| Migração | tarefa ECS avulsa (`migrate`) antes do deploy, com `pg_advisory_lock` | Migração rodando no boot de cada réplica faz N réplicas migrarem ao mesmo tempo | migrar no `start` da API |
-| Segredos | `secrets` da task definition, lidos do Secrets Manager no start da tarefa | O valor nunca aparece em `DescribeTaskDefinition` nem no console | `environment` com a senha |
-| Senha do RDS | `manage_master_user_password` | A senha nunca passa pelo Terraform, logo nunca entra no state | `random_password` → state (é o que acontece com o MQ, ver seção 6) |
-| Tags de imagem | ECR `IMMUTABLE` + validação que rejeita `latest` | Rollback precisa de "a versão anterior" existir e não ter mudado | tag mutável |
-| Arquitetura | `ARM64` (Graviton) | Mais barato no Fargate e é o que o Mac já builda nativamente | x86 exige `--platform linux/amd64` + emulação no build |
+| ingênua | 401 MB | sim (ruim) | sim |
+| alpine (a escolhida) | 62 MB | não | sim |
+| distroless | 52 MB | não | não |
 
----
+- **Use uma base pequena.** Só trocar a base derrubou de 401 MB para 62 MB. Imagem menor liga mais rápido.
+- **Tenha um `.dockerignore`.** Sem ele, lixo do seu computador vai para dentro da imagem, até a pasta
+  `node_modules` do Mac, que pode não funcionar no Linux.
+- **A ordem importa.** Copie primeiro a lista de dependências, instale, e só depois copie o código.
+  Assim, mudar uma linha de código não reinstala tudo.
+- **Não rode como administrador (root).** Se alguém invadir, tem menos poder.
+- **Distroless é menor, mas sem terminal** você não consegue entrar no container para investigar.
+  Ficamos com alpine.
 
-## 2. Imagem (`01_imagens.sh`)
+### 2. Desligar o container do jeito certo
 
-| Imagem | Comprimida (o que o Fargate baixa) | Em disco | Camadas | Usuário | Shell | Conteúdo de `/app` |
-|---|---|---|---|---|---|---|
-| `ingenuo` (`node:24`, `COPY . .`, `npm install`) | 401 MB | 1.63 GB | 11 | root | sim | código **+ Dockerfiles + .dockerignore + node_modules do host** |
-| `alpine` (multi-stage) | 62 MB | 240 MB | 8 | node | sim | só código e `node_modules` de produção |
-| `distroless` (nonroot) | 52 MB | 213 MB | 23 | 65532 | não | idem |
+Quando o Docker (ou a AWS) quer parar um container:
 
-Rebuild depois de adicionar um arquivo `.js`:
+1. manda SIGTERM ("por favor, encerre");
+2. espera um tempo (10 s no Docker);
+3. se o programa não saiu, manda SIGKILL ("pare agora").
 
-| Imagem | `npm install` |
+O programa precisa **ouvir** o SIGTERM para terminar o que estava fazendo.
+
+| Como o programa foi iniciado | Tempo para parar | Terminou o trabalho? |
+|---|---|---|
+| `node` sem tratar o aviso | 10 s | não |
+| `node` tratando o aviso | 2 s | sim |
+| `npm start` em imagem Debian | 0,6 s | **não** |
+
+- **O primeiro programa do container é especial.** Se ele não trata o SIGTERM, o aviso é ignorado.
+  Resultado: espera os 10 s e morre à força.
+- **Rápido não quer dizer certo.** O `npm start` no Debian para em 0,6 s, mas o programa morre sem
+  terminar o trabalho.
+- **A mesma receita muda conforme a imagem base.** Um comando que funciona no alpine pode falhar no Debian.
+- **Regra prática:** use `CMD ["node", "api.js"]` (em forma de lista) e trate o SIGTERM no código.
+
+### 3. O que acontece quando o banco ou a fila caem
+
+| Situação | A API aceita pedidos? | O que acontece |
+|---|---|---|
+| Tudo normal | sim | 20 de 20 entregues |
+| Fila caiu | **sim** | pedidos esperam no banco; dispatcher e worker reiniciam |
+| Fila voltou | sim | tudo que estava esperando sai em 3 s |
+| Banco caiu | não (erro 500) | API continua "viva", mas não "pronta" |
+| Banco voltou | sim | tudo volta ao normal |
+
+- **A API não depende da fila**, graças à outbox.
+- **Dispatcher e worker não tentam se reconectar.** Se a conexão cai, eles fecham, e o sistema liga de
+  novo. Menos código e menos lugar para erro.
+- **Existem dois health checks diferentes:**
+  - **vivo** (`/health/live`): "o programa está rodando?"
+  - **pronto** (`/health/ready`): "consigo trabalhar agora?" (o banco responde?)
+- **Na AWS, se o health check do container falha, a AWS mata o container.** Por isso o container usa o
+  "vivo". Se usasse o "pronto", quando o banco caísse, a AWS mataria todas as APIs em loop, sem ganho
+  nenhum. Quem usa o "pronto" é o balanceador, só para decidir para quem mandar pedidos.
+
+### 4. Desligar o worker no meio do trabalho
+
+O worker pegou 10 mensagens. Cada uma leva 3 s. Então desligamos ele.
+
+| Como desligamos | Entregues antes de parar | Repetidas depois |
+|---|---|---|
+| SIGTERM, com 10 s de prazo | 10 de 10 | 0 |
+| SIGTERM, com só 1 s de prazo | 0 de 10 | 10 |
+| SIGKILL | 0 de 10 | 10 |
+
+- **Com tempo suficiente, o worker termina tudo** e ninguém recebe nada repetido.
+- **Prazo curto é igual a morte forçada.** As mensagens voltam para a fila e são feitas de novo.
+- **Na AWS, esse prazo é o `stopTimeout`** (aqui 30 s, máximo 120 s). Ele precisa ser maior que o tempo
+  do trabalho que está em andamento.
+- **Trabalho repetido pode virar e-mail repetido** para a pessoa. A solução é mandar uma chave única
+  para o serviço de e-mail, para ele ignorar repetidos.
+- **Os números do painel do RabbitMQ atrasam alguns segundos.** Confie no banco e nos logs.
+
+### 5. A infraestrutura na AWS (Terraform)
+
+Peças usadas:
+
+| Peça | Para que serve |
 |---|---|
-| ingenuo | reexecutou (o `COPY . .` vem antes do install e invalida o cache) |
-| alpine / distroless | cache (só `package.json` + `package-lock.json` entram antes do `npm ci`) |
-
-- **O número de "tamanho" depende do image store.** Com o containerd snapshotter (Docker 29),
-  `docker image inspect .Size` é o tamanho **comprimido** e `docker image ls` mostra o desempacotado. Os
-  dois importam por motivos diferentes: o comprimido é o tempo de pull no cold start do Fargate (que não tem
-  cache de imagem entre tarefas), o desempacotado é o disco efêmero da tarefa.
-- **O ingênuo copia o `node_modules` do macOS e depois roda `npm install` em cima.** Com `pg` e `amqplib`
-  (JS puro) funciona; com qualquer dependência nativa (bcrypt, sharp) o binário do Mac vai para o Linux.
-  `.dockerignore` não é cosmético.
-- **Multi-stage aqui ganha pouco em tamanho** (não há build step: TypeScript, bundler). O ganho real foi a
-  base (`node:24` → `alpine`) e a ordem das camadas. Multi-stage vale mais quando existe `tsc`/devDependencies.
-- **Distroless economiza 10 MB e cobra caro:** sem shell não existe `docker exec ... sh`, e o `ENTRYPOINT` já
-  é o node, então o comando vira `["worker.js"]` em vez de `["node", "worker.js"]`. Trocar a base quebraria
-  o `command` das task definitions e o health check (`node -e ...`). Fiquei com alpine.
-- **Alpine é musl.** O estágio `deps` do distroless usa `node:24-slim` (glibc) de propósito: instalar
-  dependências nativas em alpine e copiar para Debian quebraria.
-
----
-
-## 3. PID 1 e sinais (`02_sinais.sh`)
-
-`docker stop` (e o ECS ao parar uma tarefa) manda `SIGTERM`, espera o prazo e manda `SIGKILL`. O servidor
-de teste (`experimentos/sinal/sinal.js`) leva 2 s para "limpar" ao receber `SIGTERM` e grava um arquivo
-quando termina.
-
-| Variante | Base | `docker stop` | Exit | Handler rodou | Limpeza terminou | Processos |
-|---|---|---|---|---|---|---|
-| `["node", ...]` sem handler | alpine | **10.1 s** | 137 | não | não | `1:node` |
-| `["node", ...]` com handler | alpine | 2.1 s | 0 | sim | sim | `1:node` |
-| `sh -c "node ..."` | alpine | 2.1 s | 0 | sim | sim | `1:node` |
-| `sh -c "cd /x && node ..."` | alpine | 2.1 s | 0 | sim | sim | `1:node` |
-| `npm start` | alpine | 2.2 s | 0 | sim | sim | `1:npm`, `node` |
-| `--init` sem handler | alpine | 0.1 s | 143 | não | não | `1:docker-init`, `node` |
-| `--init` com handler | alpine | 2.1 s | 0 | sim | sim | `1:docker-init`, `node` |
-| `sh -c "node ..."` | debian | **10.1 s** | 137 | não | não | `1:sh`, `node` |
-| `sh -c "cd /x && node ..."` | debian | **10.1 s** | 137 | não | não | `1:sh`, `node` |
-| `npm start` | debian | **0.6 s** | **1** | **não** | **não** | `1:npm`, `sh`, `node` |
-
-O que eu achava antes e o que a medição mostrou:
-
-- **PID 1 ignora sinais sem handler.** O kernel não aplica a ação padrão (terminar) de `SIGTERM` ao PID 1 de
-  um namespace. Sem handler, o node como PID 1 só morre no `SIGKILL` (137) após o prazo inteiro. Fora do
-  PID 1 (com `--init`), o mesmo node sem handler morre na hora com 143 (128 + 15).
-- **"Shell form é sempre ruim" é falso no alpine.** O `sh` do busybox faz `exec` do último comando de
-  `sh -c`, inclusive depois de `&&`: o node vira PID 1 e recebe o sinal. O `dash` do Debian **não** faz isso,
-  fica como PID 1, não repassa o sinal e o container leva 10 s para morrer. O mesmo `CMD` se comporta
-  diferente conforme a imagem base.
-- **`npm start` no Debian é o pior caso, e parece o melhor.** Para em 0.6 s, mais rápido que todas as
-  variantes corretas. Mas o handler nunca roda: o npm repassa o `SIGTERM` para o `sh` intermediário (dash),
-  que morre; o npm sai com 1; quando o PID 1 sai, o kernel mata todo o resto do namespace com `SIGKILL`. O
-  node é morto sem limpeza. **Parada rápida não é parada graciosa.** No alpine o busybox elimina o `sh`
-  intermediário e o npm repassa direto para o node, por isso funciona.
-- **Conclusão para o Dockerfile:** exec form chamando `node` direto + handler de `SIGTERM` no código. É o que
-  `app/Dockerfile` faz. `--init`/tini só é necessário quando o processo cria filhos (reaping de zumbis).
-
----
-
-## 4. Dependências fora (`03_dependencias.sh`)
-
-| Momento | POST | `/health/live` | `/health/ready` | Outbox pendente | Entregues | dispatcher / worker |
-|---|---|---|---|---|---|---|
-| normal | 202 x20 | 200 | 200 | 0 | 20 | running |
-| RabbitMQ parado | **202 x20** | 200 | **200** | **20** | 20 | restarting (`broker_caiu`, exit 1) |
-| RabbitMQ volta | | 200 | 200 | 0 (drenou em 3 s) | 40 | running |
-| Postgres parado | 500 x5 | **200** | **503** | | | container da API `unhealthy` |
-| Postgres volta | 202 x5 | 200 | 200 | 0 | 45 | running |
-
-- **A API não depende do broker**, por causa da outbox. Com o RabbitMQ fora ela continua aceitando, e o
-  trabalho espera no Postgres. Por isso a readiness da API checa só o banco, e o security group do MQ nem
-  aceita conexão da API (testado no Terraform).
-- **dispatcher e worker são crash-only.** Não há lógica de reconexão: conexão com o broker caiu,
-  `process.exit(1)`, e o orquestrador reinicia (com backoff). Menos código, e o estado de recuperação é o
-  mesmo do boot, que já é testado em todo deploy.
-- **Liveness ≠ readiness, e no ECS isso é crítico.** Com o banco fora, a API está viva (liveness 200), só
-  não está pronta (readiness 503). O Compose apenas marca `unhealthy`. **No ECS, health check de container
-  `unhealthy` mata a tarefa.** Se o health check do container usasse `/health/ready`, uma queda do RDS
-  derrubaria todas as tarefas da API em loop, e elas voltariam sem banco do mesmo jeito. Por isso, no
-  Terraform: container health check → `/health/live`; ALB target group → `/health/ready`.
-
----
-
-## 5. Encerramento com mensagens em voo (`04_encerramento_worker.sh`)
-
-Worker com `prefetch 10` e provedor simulado de 3 s (`ATRASO_PROVEDOR_MS=3000`). 10 mensagens entram, o
-worker pega as 10, e então o container é parado.
-
-| Parada | Duração | Exit | Entregues no momento da parada | Reentregas depois de reiniciar |
-|---|---|---|---|---|
-| `SIGTERM`, prazo 10 s | 2 s | 0 | 10 de 10 (`drenando emVoo=10` → `encerrado 2036ms`) | 0 |
-| `SIGTERM`, prazo 1 s | 2 s | 137 | 0 de 10 | 10 |
-| `SIGKILL` | 0 s | 137 | 0 de 10 | 10 |
-
-- O encerramento do worker é: `basic.cancel` (para de receber), espera o que está em voo terminar e dar
-  ack, fecha a conexão. Com prazo suficiente, nada é reentregue.
-- **Prazo curto é igual a `SIGKILL`.** O handler começou (`drenando`), mas o `SIGKILL` chegou no meio. No ECS
-  esse prazo é o `stopTimeout` da container definition (padrão 30 s, máximo 120 s no Fargate). Ele precisa
-  ser maior que `prefetch × latência do provedor` no pior caso, ou o prefetch precisa ser menor.
-- **Morrer no meio da chamada ao provedor é o que gera duplicata para o usuário.** As 10 reentregas tiveram
-  efeito no banco (o `UPDATE ... WHERE status = 'pending'` não tinha rodado). Mas, em produção, o e-mail pode
-  ter saído antes do kill. A idempotência do nosso lado não cobre isso; é a chave de dedupe enviada ao
-  provedor (design, seção 3) que cobre.
-- **As métricas do RabbitMQ atrasam.** `rabbitmqctl list_queues messages_unacknowledged` mostrou 0 com 10
-  mensagens em voo e 10 depois que o worker já tinha dado ack e saído: é amostragem periódica
-  (`collect_statistics_interval`, 5 s), não estado real. A primeira versão do script esperava a fila zerar
-  por essa métrica e dava resultados errados. O banco e os logs são a fonte da verdade. Isso importa para
-  autoscaling por profundidade de fila: a métrica tem atraso embutido.
-
----
-
-## 6. Terraform (`05_terraform.sh`)
+| **VPC** | Sua rede particular dentro da AWS. |
+| **Subnet pública / privada** | Partes da rede. A pública fala com a internet; a privada não. |
+| **ALB** (balanceador) | A porta de entrada. Divide os pedidos entre as cópias da API. |
+| **ECS Fargate** | Roda containers sem você cuidar de servidores. |
+| **RDS** | PostgreSQL que a AWS cuida para você. |
+| **Amazon MQ** | RabbitMQ que a AWS cuida para você. |
+| **ECR** | Onde as imagens ficam guardadas. |
+| **Secrets Manager** | Um cofre de senhas. |
+| **NAT** | Deixa a rede privada acessar a internet, só para sair (ninguém de fora entra). |
+| **Security group** | Um firewall: regra de quem pode falar com quem. |
 
 ```mermaid
-flowchart TB
-  internet((internet)) -->|80| ALB
-  subgraph VPC 10.20.0.0/16
-    subgraph publicas [subnets públicas x2]
-      ALB
-      NAT[NAT gateway x1<br/>x2 com nat_por_az]
-    end
-    subgraph privadas [subnets privadas x2]
-      API[ECS api<br/>2..10 tarefas, CPU 60%]
-      D[ECS dispatcher x1]
-      W[ECS worker x2]
-      M[migrate<br/>tarefa avulsa]
-      RDS[(RDS Postgres 16)]
-      MQ{{Amazon MQ RabbitMQ}}
-    end
-  end
-  ALB -->|3000 /health/ready| API
-  API -->|5432| RDS
-  D & W & M -->|5432| RDS
-  D & W -->|5671| MQ
-  API & D & W -.->|egress via NAT| ECR[ECR / Secrets Manager / CloudWatch Logs]
+flowchart LR
+  internet((internet)) --> ALB
+  ALB --> API[api<br/>2 a 10 cópias]
+  API --> RDS[(banco)]
+  D[dispatcher] --> RDS
+  W[worker] --> RDS
+  D --> MQ{{fila}}
+  W --> MQ
 ```
 
-Security groups: `alb` (80 da internet, sai só para `api:3000`), `api` (entra só do `alb`), `workers`
-(sem ingress), `rds` (5432 de `api` e `workers`), `mq` (5671 só de `workers`).
+**Quem pode falar com quem:**
 
-### 6.1 Plan offline
+- internet → só o balanceador;
+- balanceador → só a API;
+- API, dispatcher e worker → banco;
+- só dispatcher e worker → fila (a API não precisa, por causa da outbox).
 
-`plan` com `AWS_ACCESS_KEY_ID=fake` e `offline=true` (liga `skip_credentials_validation`,
-`skip_requesting_account_id`, `skip_metadata_api_check`): **60 recursos, nenhuma chamada à AWS**. Só
-funciona porque a configuração não tem nenhum `data` source que consulte a API (`aws_availability_zones`,
-`aws_caller_identity`): as AZs são variável e as policies são `jsonencode`, não `aws_iam_policy_document`.
+**Como testamos sem conta na AWS:**
 
-`nat_por_az=true` adiciona 1 EIP + 1 NAT, e cada tabela privada passa a sair pelo NAT da própria AZ. É o
-trade-off clássico: 1 NAT (~US$ 32/mês + tráfego) com a AZ dele como ponto único de falha para a saída de
-todas as tarefas, ou 2 NATs.
+- **Plano offline:** o Terraform lista o que criaria (60 recursos) sem falar com a AWS.
+- **14 testes com uma AWS de mentira** (`mock_provider`). Eles conferem regras importantes, por
+  exemplo: "o banco não é público", "senhas não aparecem em texto aberto", "só o balanceador
+  recebe tráfego da internet".
+- **Testamos os testes.** Estragamos a infraestrutura de propósito, de 6 jeitos, e conferimos que
+  algum teste falhou em cada caso:
 
-### 6.2 Testes com `mock_provider`
-
-`terraform test` com o provider AWS mockado: `apply` em memória, sem conta. 14 testes, que garantem as
-invariantes de segurança e operação, não a sintaxe:
-
-| Teste | Invariante |
+| O que estragamos | Teste que pegou |
 |---|---|
-| `um_nat_por_padrao`, `nat_por_az`, `nat_por_az_isola_rotas` | topologia de saída |
-| `latest_rejeitada` | `validation` da variável (`expect_failures`) |
-| `banco_privado_e_cifrado` | RDS privado, cifrado, senha fora do state |
-| `so_alb_aberto_para_internet` | nenhum ingress por CIDR além do ALB |
-| `rds_aceita_api_e_workers`, `api_nao_alcanca_broker` | grafo de rede |
-| `segredos_fora_do_environment` | credenciais só via `secrets` |
-| `execucao_le_so_os_dois_segredos` | role de execução não lê `*` |
-| `endpoint_amqp_extraido` | o `regex` sobre `instances[0].endpoints[0]` |
-| `so_api_atras_do_alb` | só a API no target group; `migrate` não é serviço |
-| `deploy_com_rollback_automatico` | circuit breaker com rollback, `minimum_healthy_percent=100` |
-| `health_checks_separados` | ALB → readiness, container → liveness |
+| API passa a falar com a fila | `api_nao_alcanca_broker` |
+| senha do banco em texto aberto | `segredos_fora_do_environment` |
+| balanceador usa o check "vivo" | `health_checks_separados` |
+| banco público | `banco_privado_e_cifrado` |
+| volta automática desligada | `deploy_com_rollback_automatico` |
+| permissão para ler qualquer senha | `execucao_le_so_os_dois_segredos` |
 
-**Os testes falham quando deveriam?** Passaram de primeira, o que não prova nada. O script aplica 6
-mutações na infraestrutura, uma de cada vez, e confere que algum teste quebra:
+**Surpresas:**
 
-| Mutação | Teste que pegou |
-|---|---|
-| API passa a alcançar o broker | `api_nao_alcanca_broker` |
-| senha do PG vai para `environment` | `segredos_fora_do_environment` |
-| ALB checa liveness | `health_checks_separados` |
-| RDS público | `banco_privado_e_cifrado` |
-| rollback desligado | `deploy_com_rollback_automatico` |
-| role de execução lê qualquer segredo | `execucao_le_so_os_dois_segredos` |
-
-**Surpresa: o mock não desliga a validação do provider.** Na primeira rodada, 11 testes foram pulados:
-o mock gera strings aleatórias de 8 caracteres para atributos computados, e o provider valida esses valores
-com o schema dele (`"load_balancer_arn" (u5z1f02v) is an invalid ARN`, `password must be 12 to 250
-characters`). Foi preciso mockar ARNs com formato real para `aws_lb`, `aws_lb_target_group` e `aws_iam_role`,
-e uma senha de 32 caracteres. Também é por isso que o `master_user_secret` (bloco computado) precisa de
-mock: sem ele, `[0]` falha numa lista vazia.
-
-### 6.3 O que o Terraform faz que não é óbvio
-
-- **Ordem de criação.** `aws_ecs_service` depende explicitamente do listener (sem ele, o ECS rejeita o target
-  group "sem load balancer"), da policy de segredos (sem ela, a primeira tarefa falha com
-  `ResourceInitializationError` ao buscar o segredo) e da *versão* do segredo do MQ (o segredo pode existir
-  vazio). Nenhuma dessas dependências aparece nas referências, por isso o `depends_on`.
-- **`ignore_changes = [desired_count]`.** Sem isso, todo `apply` desfaz o que o autoscaling decidiu e volta a
-  API para o mínimo.
-- **Segredo do MQ no state.** `random_password` → `aws_mq_broker.user.password` e
-  `aws_secretsmanager_secret_version`: a senha fica em texto puro no state. O RDS não tem esse problema por
-  causa do `manage_master_user_password`. Com o Amazon MQ não existe equivalente; a mitigação é o state
-  remoto cifrado com acesso restrito (S3 + KMS), não incluído aqui.
+- **A AWS de mentira inventa valores aleatórios**, e o Terraform recusa alguns por formato errado.
+  Tivemos que dar valores com formato real (por exemplo, endereços da AWS).
+- **O Terraform não adivinha toda ordem de criação.** Em alguns lugares tivemos que dizer
+  "crie isto antes" (`depends_on`).
+- **Sem `ignore_changes`, cada atualização desfaz o ajuste automático** de número de cópias da API.
+- **A senha da fila fica salva no arquivo de estado do Terraform.** A do banco não, porque a AWS cuida
+  dela. Solução: guardar esse arquivo num lugar protegido.
 
 ---
 
-## 7. O que NÃO foi verificado (precisa de uma conta AWS)
+## Decisões
 
-| Item | Risco |
-|---|---|
-| `mq_versao = "3.13"` | As versões aceitas pelo Amazon MQ mudam; conferir com `aws mq describe-broker-engine-types`. Local roda 4.1 |
-| `PGSSLMODE=no-verify` | O RDS PG 15+ força TLS (`rds.force_ssl=1`), e o CA da AWS não está no bundle do Node, então `require` falha. `no-verify` cifra mas não autentica o servidor. O certo é embutir o bundle do RDS na imagem e usar `verify-full` |
-| Sequência de parada no ECS | A documentação diz que o ECS tira o alvo do target group, espera o `deregistration_delay` (30 s) e só então manda `SIGTERM`. Se for assim, a readiness em 503 durante a drenagem é redundante no ECS (no Kubernetes ela é necessária). Não medido |
-| `keepAliveTimeout = 65s` na API | Precisa ser maior que o `idle_timeout` do ALB (60 s); senão o Node fecha uma conexão que o ALB ainda considera aberta e o cliente recebe 502 intermitente. Configurado, não reproduzido |
-| Health check do container no ARM64/Fargate | `node -e fetch(...)` sobe um processo node inteiro a cada 15 s dentro de uma tarefa de 256 CPU / 512 MB. Custo de memória e CPU não medido |
+| Decisão | Escolha | Por quê |
+|---|---|---|
+| Ferramenta de infraestrutura | Terraform | Dá para testar sem conta na AWS. |
+| Onde rodar os containers | ECS Fargate | Mais simples que Kubernetes. Sem servidor para cuidar. |
+| Imagens | Uma só para os 4 programas | Uma montagem, uma versão, tudo atualiza junto. |
+| Criar tabelas | Programa separado (`migrate`), antes de atualizar | Evita várias cópias criando tabelas ao mesmo tempo. |
+| Senhas | Vêm do cofre (Secrets Manager) | Não aparecem no console nem na configuração. |
+| Versão da imagem | Nunca `latest` | Para voltar à versão anterior, ela precisa existir e não ter mudado. |
+| Tipo de processador | ARM (Graviton) | Mais barato na AWS e é o mesmo do Mac. |
 
 ---
 
-## 8. Divergências e pendências
+## O que não foi testado (precisa de conta na AWS)
 
-- **Design diz EKS + KEDA, aqui é ECS.** Precisa virar `ADR-002` em `system-design/notificacoes`. Perde-se a
-  escala dos workers pela profundidade da fila (KEDA); no ECS isso exigiria publicar a métrica da fila no
-  CloudWatch e criar uma step scaling policy. Só a API escala (por CPU).
-- **IAM ainda não é mínimo.** `AmazonECSTaskExecutionRolePolicy` dá `ecr:*` de leitura e `logs:*` em `*`; as
-  task roles estão vazias e não têm condição `aws:SourceAccount`/`aws:SourceArn` (confused deputy). A app
-  conecta ao RDS como usuário master. É o próximo item do checklist ("IAM com privilégios mínimos, secrets e
-  CI/CD").
-- **Sem HTTPS** (não há domínio/ACM), **sem VPC endpoints** (ECR, Secrets Manager e Logs saem pelo NAT, que é
-  pago por GB), **sem state remoto**.
-- **Migração sem estratégia de expand/contract.** O `migrate` usa `IF NOT EXISTS` e advisory lock para
-  rodar N vezes com segurança, mas não resolve migração incompatível com a versão anterior da app durante o
-  rolling deploy. Também está no próximo item do checklist.
+- Se a versão `3.13` do RabbitMQ é aceita pela AWS.
+- A conexão segura com o banco: hoje ela é cifrada, mas não confere quem é o servidor.
+- A ordem exata em que a AWS desliga uma cópia da API.
+- O custo de rodar o health check a cada 15 s.
 
-## 9. Refatorações que eu faria
+## O que falta
 
-1. Mover a lista de serviços (`local.servicos`) para uma variável tipada e transformar `infra/` em um módulo
-   `servico-ecs` + raiz. Hoje adicionar o `push-worker` do design é copiar uma linha, mas o módulo permitiria
-   ambientes (`dev`, `prod`) com tamanhos diferentes sem duplicar código.
-2. Trocar `PGSSLMODE=no-verify` pelo bundle de CA do RDS na imagem.
-3. Health check do worker. Hoje ele não tem: um worker com a conexão do canal travada (sem cair) ficaria
-   "running" para sempre. Um heartbeat em arquivo (`/tmp` como volume, porque o root filesystem é read-only)
-   checado por `test -f` resolveria sem abrir porta.
+- **Escalar os workers pelo tamanho da fila.** Hoje só a API aumenta e diminui sozinha (pelo uso de CPU).
+- **Permissões mínimas.** Algumas permissões ainda são mais amplas do que precisam.
+- **HTTPS**, acesso privado aos serviços da AWS (sem passar pelo NAT, que cobra por uso) e estado do
+  Terraform guardado na nuvem.
+- **Health check no worker.** Um worker travado (mas sem cair) ficaria "rodando" para sempre.
+- **Mudanças de banco seguras durante uma atualização**, quando a versão nova e a antiga rodam juntas.
 
 ## Perguntas em aberto
 
-- Vale manter crash-only no dispatcher quando o broker oscila muito? Tarefas que reiniciam em
-  sequência durante um deploy contam como falha para o circuit breaker, que pode reverter uma versão boa.
-- O `npm start` no Debian sair com 1 em 0.6 s: o npm manda o sinal para o grupo de processos ou só para o
-  filho direto? Ler `@npmcli/run-script` (`signal-manager.js`) para confirmar em vez de inferir pela árvore de
-  processos.
+- Se a fila oscila muito, os reinícios do dispatcher podem fazer a AWS achar que a versão nova está
+  quebrada e voltar para a anterior sem motivo?
+- Por que exatamente o `npm start` no Debian não passa o aviso de parada? Ler o código do npm para
+  confirmar.

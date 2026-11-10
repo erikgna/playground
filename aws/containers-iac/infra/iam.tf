@@ -1,3 +1,5 @@
+# Permissões (quem pode fazer o quê na AWS).
+
 locals {
   assume_ecs_tasks = jsonencode({
     Version = "2012-10-17"
@@ -9,6 +11,7 @@ locals {
   })
 }
 
+# Permissões que a AWS usa para LIGAR a tarefa: baixar a imagem, escrever logs e ler senhas.
 resource "aws_iam_role" "execucao" {
   name               = "${var.nome}-execucao"
   assume_role_policy = local.assume_ecs_tasks
@@ -19,6 +22,7 @@ resource "aws_iam_role_policy_attachment" "execucao" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+# Pode ler só as duas senhas que precisa (banco e fila), nenhuma outra.
 resource "aws_iam_role_policy" "execucao_segredos" {
   name = "segredos"
   role = aws_iam_role.execucao.id
@@ -32,6 +36,7 @@ resource "aws_iam_role_policy" "execucao_segredos" {
   })
 }
 
+# Permissões do PROGRAMA em si, enquanto roda. Hoje estão vazias.
 resource "aws_iam_role" "tarefa" {
   for_each           = local.tarefas
   name               = "${var.nome}-${each.key}"

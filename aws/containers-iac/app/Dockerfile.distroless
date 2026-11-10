@@ -1,8 +1,12 @@
+# Alternativa: imagem "distroless" (só o node, nada mais). Não é a usada.
+
+# Instala as dependências numa base Debian (a mesma família da imagem final).
 FROM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
+# Imagem final sem terminal e sem root. Menor e mais segura, mas difícil de investigar.
 FROM gcr.io/distroless/nodejs24-debian12:nonroot
 ENV NODE_ENV=production
 WORKDIR /app
@@ -10,4 +14,5 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json *.js ./
 COPY sql ./sql
 EXPOSE 3000
+# Aqui o programa já é o node, então o comando é só o arquivo.
 CMD ["api.js"]

@@ -1,3 +1,5 @@
+# Versões do Terraform e dos plugins ("providers") que ele usa.
+
 terraform {
   required_version = ">= 1.9"
 
@@ -13,6 +15,7 @@ terraform {
   }
 }
 
+# Com offline=true, o Terraform não tenta falar com a AWS (usado com senhas falsas nos testes).
 provider "aws" {
   region                      = var.regiao
   skip_credentials_validation = var.offline

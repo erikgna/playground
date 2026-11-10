@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
+# Experimento 02: o programa recebe o aviso de parada (SIGTERM)?
+# Testa vários jeitos de iniciar o programa, em alpine e em Debian.
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGEM=notif:alpine
 
+# Liga o servidor de teste de um jeito, pede para ele parar e mede:
+# quanto tempo levou, se ouviu o aviso e se terminou a limpeza.
 variante() {
   local nome=$1 handler=$2
   shift 2

@@ -1,3 +1,6 @@
+# Balanceador de carga (a porta de entrada da API).
+
+# O balanceador: recebe os pedidos da internet e divide entre as cópias da API.
 resource "aws_lb" "api" {
   name                       = var.nome
   load_balancer_type         = "application"
@@ -7,6 +10,8 @@ resource "aws_lb" "api" {
   drop_invalid_header_fields = true
 }
 
+# A lista de cópias da API que recebem pedidos.
+# Usa /health/ready: se uma cópia não está pronta, ela para de receber pedidos (mas não é desligada).
 resource "aws_lb_target_group" "api" {
   name                 = "${var.nome}-api"
   port                 = 3000
@@ -25,6 +30,7 @@ resource "aws_lb_target_group" "api" {
   }
 }
 
+# Escuta na porta 80 e repassa tudo para a API.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.api.arn
   port              = 80

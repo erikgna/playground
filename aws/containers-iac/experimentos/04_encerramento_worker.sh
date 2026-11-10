@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Experimento 04: desliga o worker no meio do trabalho, de 3 jeitos.
+# Cada entrega leva 3 s (ATRASO_PROVEDOR_MS=3000).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source experimentos/lib.sh
@@ -16,6 +18,8 @@ iniciar_worker() {
   until docker compose logs --since "$marca" worker 2>&1 | grep -q '"iniciado"'; do sleep 0.2; done
 }
 
+# Manda 10 pedidos, espera o worker pegar todos e então desliga o worker.
+# Depois liga de novo e conta quantas mensagens foram feitas duas vezes.
 cenario() {
   local nome=$1 comando=$2
   echo

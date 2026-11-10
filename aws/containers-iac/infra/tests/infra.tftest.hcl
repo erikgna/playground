@@ -1,3 +1,8 @@
+# Testes da infraestrutura. Rodam com uma AWS de mentira: nada é criado de verdade.
+# Uso: ./tf.sh test
+
+# AWS de mentira. Damos valores com formato real porque o Terraform recusa
+# os valores aleatórios que o mock inventa (ex.: endereços da AWS mal formatados).
 mock_provider "aws" {
   mock_resource "aws_db_instance" {
     defaults = {
@@ -64,6 +69,8 @@ variables {
   imagem_tag = "v1.0.0"
 }
 
+# Cada "run" abaixo é um teste. O nome diz a regra que ele confere.
+
 run "um_nat_por_padrao" {
   command = plan
 
@@ -97,6 +104,7 @@ run "nat_por_az_isola_rotas" {
   }
 }
 
+# Deve FALHAR de propósito: a versão "latest" não é aceita.
 run "latest_rejeitada" {
   command = plan
 

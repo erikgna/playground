@@ -1,7 +1,11 @@
+# Liga tudo no seu computador: banco, fila e os 4 programas.
+# Uso: docker compose up -d --build --wait
+
+# Configuração comum aos 4 programas (todos usam a mesma imagem).
 x-app: &app
   build: ./app
   image: notif:alpine
-  read_only: true
+  read_only: true # o programa não pode escrever no disco do container
   restart: unless-stopped
   environment: &ambiente
     PGHOST: postgres
@@ -13,6 +17,7 @@ x-app: &app
     AMQP_PASSWORD: guest
 
 services:
+  # Banco de dados.
   postgres:
     image: postgres:16
     container_name: iac-pg
@@ -26,6 +31,7 @@ services:
       interval: 1s
       retries: 30
 
+  # Fila de mensagens. Painel em http://localhost:15676 (guest/guest).
   rabbitmq:
     image: rabbitmq:4.1-management
     container_name: iac-rmq
@@ -37,6 +43,7 @@ services:
       interval: 2s
       retries: 30
 
+  # Cria as tabelas e termina. Os outros só ligam depois que ele acabar.
   migrate:
     <<: *app
     container_name: iac-migrate
@@ -49,6 +56,7 @@ services:
       postgres:
         condition: service_healthy
 
+  # Recebe pedidos em http://localhost:3100.
   api:
     <<: *app
     container_name: iac-api
@@ -66,6 +74,7 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Leva os pedidos do banco para a fila.
   dispatcher:
     <<: *app
     container_name: iac-dispatcher
@@ -79,6 +88,7 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Pega da fila e entrega.
   worker:
     <<: *app
     container_name: iac-worker

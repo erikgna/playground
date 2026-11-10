@@ -1,3 +1,7 @@
+# Repositório de imagens.
+
+# Onde as imagens ficam guardadas.
+# IMMUTABLE: uma versão publicada nunca muda. Assim dá para voltar a ela com segurança.
 resource "aws_ecr_repository" "app" {
   name                 = var.nome
   image_tag_mutability = "IMMUTABLE"
@@ -8,6 +12,7 @@ resource "aws_ecr_repository" "app" {
   }
 }
 
+# Apaga imagens antigas, guardando só as 30 mais recentes.
 resource "aws_ecr_lifecycle_policy" "app" {
   repository = aws_ecr_repository.app.name
   policy = jsonencode({

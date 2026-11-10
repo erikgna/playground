@@ -1,3 +1,4 @@
+# Arquivos que NÃO entram na imagem.
 node_modules
 Dockerfile*
 .dockerignore

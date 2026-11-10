@@ -1,8 +1,13 @@
+# Onde os dados ficam: banco (RDS) e fila (Amazon MQ).
+
+# Em quais partes da rede o banco pode ficar (só nas privadas).
 resource "aws_db_subnet_group" "principal" {
   name       = var.nome
   subnet_ids = aws_subnet.privada[*].id
 }
 
+# O banco PostgreSQL. Privado, cifrado e com backup de 7 dias.
+# manage_master_user_password: a AWS cria e guarda a senha. Ela nunca passa pelo Terraform.
 resource "aws_db_instance" "principal" {
   identifier                  = var.nome
   engine                      = "postgres"
@@ -26,11 +31,13 @@ resource "aws_db_instance" "principal" {
   final_snapshot_identifier   = var.protecao_exclusao ? "${var.nome}-final" : null
 }
 
+# Senha da fila. Atenção: esta fica salva no arquivo de estado do Terraform.
 resource "random_password" "mq" {
   length  = 32
   special = false
 }
 
+# A fila (RabbitMQ) cuidada pela AWS.
 resource "aws_mq_broker" "principal" {
   broker_name                = var.nome
   engine_type                = "RabbitMQ"
@@ -52,6 +59,7 @@ resource "aws_mq_broker" "principal" {
   }
 }
 
+# Guarda a senha da fila no cofre, para os programas lerem.
 resource "aws_secretsmanager_secret" "mq" {
   name                    = "${var.nome}/mq"
   recovery_window_in_days = 7

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Experimento 01: compara 3 receitas de imagem (ingênua, alpine, distroless).
+# Mede tamanho, usuário, se tem terminal e se o cache funciona.
 set -euo pipefail
 cd "$(dirname "$0")/../app"
 
@@ -23,6 +25,7 @@ inspecionar() {
   printf '%-12s comprimida=%4s MB  disco=%-7s camadas=%-3s usuario=%-6s shell=%-4s /app: %s\n' "$tag" $((tamanho / 1000000)) "$disco" "$camadas" "${usuario:-root}" "$shell" "$lixo"
 }
 
+# Monta as 3 imagens do zero e mede o tempo.
 echo "=== build frio (sem cache) ==="
 docker builder prune -af > /dev/null
 for v in ingenuo:Dockerfile.ingenuo alpine:Dockerfile distroless:Dockerfile.distroless; do
@@ -38,6 +41,7 @@ echo "=== o que o build ingenuo levou para dentro ==="
 docker run --rm notif:ingenuo sh -c 'ls -A /app; du -sh /app/node_modules'
 
 echo
+# Cria um arquivo novo e monta de novo: o npm install foi refeito ou veio do cache?
 echo "=== rebuild depois de adicionar um arquivo de codigo ==="
 echo "export const x = 1" > novo.js
 for v in ingenuo:Dockerfile.ingenuo alpine:Dockerfile distroless:Dockerfile.distroless; do

@@ -1,3 +1,5 @@
+# Configurações que podem ser trocadas sem mexer no resto do código.
+
 variable "nome" {
   type    = string
   default = "notificacoes"
@@ -18,11 +20,13 @@ variable "cidr_vpc" {
   default = "10.20.0.0/16"
 }
 
+# true = um NAT por zona (mais caro, mas se uma zona cair a outra continua saindo para a internet).
 variable "nat_por_az" {
   type    = bool
   default = false
 }
 
+# Versão da imagem a usar. Recusa "latest" para sempre saber exatamente o que está rodando.
 variable "imagem_tag" {
   type = string
 
@@ -67,11 +71,13 @@ variable "api_maximo" {
   default = 10
 }
 
+# true = impede apagar o banco sem querer.
 variable "protecao_exclusao" {
   type    = bool
   default = true
 }
 
+# true = não fala com a AWS (para testar sem conta).
 variable "offline" {
   type    = bool
   default = false

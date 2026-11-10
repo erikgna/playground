@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Experimento 03: derruba a fila e depois o banco, e vê o que acontece com a API e os outros programas.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source experimentos/lib.sh

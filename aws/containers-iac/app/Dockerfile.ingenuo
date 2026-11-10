@@ -1,6 +1,11 @@
+# EXEMPLO DO QUE NÃO FAZER. Serve só para comparar no experimento 01.
+# Base grande, roda como root e o cache quebra a cada mudança de código.
+
 FROM node:24
 WORKDIR /app
+# Copia tudo, inclusive lixo do seu computador.
 COPY . .
 RUN npm install
 EXPOSE 3000
+# npm no meio pode não repassar o aviso de parada para o node.
 CMD npm start

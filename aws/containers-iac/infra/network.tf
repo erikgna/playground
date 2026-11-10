@@ -1,3 +1,6 @@
+# Rede: onde cada peça fica e por onde sai para a internet.
+
+# A rede particular do projeto dentro da AWS.
 resource "aws_vpc" "principal" {
   cidr_block           = var.cidr_vpc
   enable_dns_support   = true
@@ -5,6 +8,7 @@ resource "aws_vpc" "principal" {
   tags                 = { Name = var.nome }
 }
 
+# Uma parte pública da rede por zona. Aqui ficam o balanceador e o NAT.
 resource "aws_subnet" "publica" {
   count                   = length(var.azs)
   vpc_id                  = aws_vpc.principal.id
@@ -14,6 +18,7 @@ resource "aws_subnet" "publica" {
   tags                    = { Name = "${var.nome}-publica-${var.azs[count.index]}" }
 }
 
+# Uma parte privada da rede por zona. Aqui ficam os programas, o banco e a fila.
 resource "aws_subnet" "privada" {
   count             = length(var.azs)
   vpc_id            = aws_vpc.principal.id
@@ -22,10 +27,12 @@ resource "aws_subnet" "privada" {
   tags              = { Name = "${var.nome}-privada-${var.azs[count.index]}" }
 }
 
+# A porta da rede para a internet.
 resource "aws_internet_gateway" "principal" {
   vpc_id = aws_vpc.principal.id
 }
 
+# A parte pública sai direto pela porta da internet.
 resource "aws_route_table" "publica" {
   vpc_id = aws_vpc.principal.id
 
@@ -41,6 +48,7 @@ resource "aws_route_table_association" "publica" {
   route_table_id = aws_route_table.publica.id
 }
 
+# NAT: deixa a parte privada acessar a internet, só para sair. Ninguém de fora entra.
 resource "aws_eip" "nat" {
   count  = var.nat_por_az ? length(var.azs) : 1
   domain = "vpc"
@@ -53,6 +61,7 @@ resource "aws_nat_gateway" "principal" {
   depends_on    = [aws_internet_gateway.principal]
 }
 
+# A parte privada sai pelo NAT (o da própria zona, se houver um por zona).
 resource "aws_route_table" "privada" {
   count  = length(var.azs)
   vpc_id = aws_vpc.principal.id
