@@ -1,0 +1,21 @@
+{
+  "name": "07-mcp",
+  "version": "1.0.0",
+  "description": "Tópico 7 do roadmap de AI Engineer: um servidor MCP com tools, resources e prompts",
+  "type": "module",
+  "scripts": {
+    "start": "tsx server.ts",
+    "http": "tsx server.ts --http",
+    "inspector": "npx @modelcontextprotocol/inspector tsx server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
