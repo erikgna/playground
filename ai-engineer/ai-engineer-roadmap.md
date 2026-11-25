@@ -68,10 +68,36 @@ The method is one project built in stages, where each stage teaches the next con
 
 **Build:** an eval suite and tracing for the RAG/agent app.
 
+## 9. Production: Cost, Latency & Reliability
+- [ ] Where cost and latency come from (input vs output tokens, measuring with traces)
+- [ ] Prompt caching: stable prefix first, verifying cache hits, silent invalidators
+- [ ] Choosing the model per task (cheap model to classify/route, strong model to reason)
+- [ ] Token budgets per request, per task, and per user
+- [ ] Retries with backoff for transient errors (429/529/5xx), fallback model
+- [ ] Batch API for work nobody is waiting on
+
+**Build:** add caching, model routing, a per-user budget and a fallback model to the app; compare cost and latency before and after.
+
+## 10. Retrieval Quality
+- [ ] Evaluating retrieval separately from generation (recall@k, MRR)
+- [ ] Keyword search (BM25) and why vectors miss exact terms
+- [ ] Hybrid search with Reciprocal Rank Fusion
+- [ ] Query rewriting
+- [ ] Reranking
+
+**Build:** a retrieval eval for "chat with my notes", and measure what each technique adds.
+
+## 11. Shipping the Feature
+- [ ] Streaming to a web UI with Server-Sent Events (reconnection, replay)
+- [ ] Human-in-the-loop: approving dangerous tool calls before they run
+- [ ] Durable execution: saving state per step, resuming after a crash, idempotency
+- [ ] Cancelling a run mid-stream
+
+**Build:** put the agent behind an HTTP server with a web page: streaming, approval for destructive tools, cancel, and resume after a restart.
+
 ---
 
 ## Later, Only When a Project Needs It
-- Prompt caching, cost/latency optimization
 - An observability tool (e.g. Langfuse)
 - Local models via Ollama
 - Multimodal: vision input, speech-to-text

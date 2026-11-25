@@ -1,0 +1,22 @@
+{
+  "name": "09-prod",
+  "version": "1.0.0",
+  "description": "Tópico 9 do roadmap de AI Engineer: caching, escolha de modelo, retry, batch",
+  "type": "module",
+  "scripts": {
+    "cache": "tsx prod.ts cache",
+    "route": "tsx prod.ts route",
+    "falha": "tsx prod.ts falha",
+    "batch": "tsx prod.ts batch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
