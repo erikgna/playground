@@ -1,0 +1,32 @@
+{
+  "ativa": "suporte@1",
+  "historico": [
+    { "release": "suporte@1", "quando": "2026-11-02T12:00:00.000Z" }
+  ],
+  "releases": {
+    "suporte@1": {
+      "modelo": "claude-opus-5-5",
+      "effort": "low",
+      "secoes": ["troca", "frete", "pix", "reembolso", "garantia", "entrega"],
+      "nota": "versão inicial"
+    },
+    "suporte@2": {
+      "modelo": "claude-haiku-5-5",
+      "effort": "low",
+      "secoes": ["troca", "frete", "pix", "reembolso", "garantia", "entrega"],
+      "nota": "mesmo prompt, modelo mais barato"
+    },
+    "suporte@3": {
+      "modelo": "claude-opus-5-5",
+      "effort": "low",
+      "secoes": ["troca", "arrependimento", "frete", "pix", "reembolso", "garantia", "entrega"],
+      "nota": "inclui a seção de arrependimento (achado em produção)"
+    },
+    "suporte@4": {
+      "modelo": "claude-haiku-5-5",
+      "effort": "low",
+      "secoes": ["troca", "arrependimento", "frete", "pix", "reembolso", "garantia", "entrega"],
+      "nota": "prompt da @3 com o modelo mais barato"
+    }
+  }
+}

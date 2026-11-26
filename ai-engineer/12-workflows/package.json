@@ -1,0 +1,23 @@
+{
+  "name": "12-workflows",
+  "version": "1.0.0",
+  "description": "Tópico 12 do roadmap de AI Engineer: padrões de workflow (chaining, routing, paralelo, orquestrador, avaliador) vs agente",
+  "type": "module",
+  "scripts": {
+    "fluxo": "tsx workflows.ts fluxo",
+    "paralelo": "tsx workflows.ts paralelo",
+    "orquestrador": "tsx workflows.ts orquestrador",
+    "refinar": "tsx workflows.ts refinar",
+    "comparar": "tsx workflows.ts comparar",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

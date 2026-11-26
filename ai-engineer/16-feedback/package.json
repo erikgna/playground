@@ -1,0 +1,25 @@
+{
+  "name": "16-feedback",
+  "version": "1.0.0",
+  "description": "Tópico 16 do roadmap de AI Engineer: ciclo de feedback em produção: releases, eval online, curadoria, shadow e gate",
+  "type": "module",
+  "scripts": {
+    "trafego": "tsx feedback.ts trafego",
+    "painel": "tsx feedback.ts painel",
+    "online": "tsx feedback.ts online",
+    "curar": "tsx feedback.ts curar",
+    "eval": "tsx feedback.ts eval",
+    "shadow": "tsx feedback.ts shadow",
+    "ativar": "tsx feedback.ts ativar",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

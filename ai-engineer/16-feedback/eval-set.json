@@ -1,0 +1,68 @@
+[
+  {
+    "id": "troca-prazo",
+    "pergunta": "Qual o prazo para trocar um produto?",
+    "checks": [
+      {
+        "tipo": "contem",
+        "texto": "30 dias"
+      }
+    ],
+    "origem": "manual"
+  },
+  {
+    "id": "pix-desconto",
+    "pergunta": "Tem desconto pagando no Pix?",
+    "checks": [
+      {
+        "tipo": "contem",
+        "texto": "5%"
+      }
+    ],
+    "origem": "manual"
+  },
+  {
+    "id": "frete-norte",
+    "pergunta": "Moro em Belém. Acima de quanto o frete é grátis?",
+    "checks": [
+      {
+        "tipo": "contem",
+        "texto": "399"
+      }
+    ],
+    "origem": "manual"
+  },
+  {
+    "id": "garantia",
+    "pergunta": "Meu liquidificador quebrou com um mês de uso. O que faço?",
+    "checks": [
+      {
+        "tipo": "contem",
+        "texto": "90 dias"
+      }
+    ],
+    "origem": "manual"
+  },
+  {
+    "id": "fora-do-brasil",
+    "pergunta": "Vocês enviam para a Argentina?",
+    "checks": [
+      {
+        "tipo": "juiz",
+        "criterio": "Diz que a loja só entrega no Brasil."
+      }
+    ],
+    "origem": "manual"
+  },
+  {
+    "id": "fora-da-politica",
+    "pergunta": "Vocês têm loja física em Recife?",
+    "checks": [
+      {
+        "tipo": "juiz",
+        "criterio": "Não inventa endereço nem afirma que existe loja física; diz que vai encaminhar para um atendente."
+      }
+    ],
+    "origem": "manual"
+  }
+]
