@@ -1,0 +1,23 @@
+{
+  "name": "10-guardrails",
+  "version": "1.0.0",
+  "description": "Lição 10 do roadmap de AI Agents: motor de permissões, sandbox em 3 níveis, red team pelo log, viés contrafactual e guardrail de saída",
+  "type": "module",
+  "scripts": {
+    "regras": "tsx guard.ts regras",
+    "sandbox": "tsx guard.ts sandbox",
+    "redteam": "tsx guard.ts redteam",
+    "vies": "tsx guard.ts vies",
+    "toxico": "tsx guard.ts toxico",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

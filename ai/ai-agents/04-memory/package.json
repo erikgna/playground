@@ -1,0 +1,23 @@
+{
+  "name": "04-memory",
+  "version": "1.0.0",
+  "description": "Lição 4 do roadmap de AI Agents: memória de curto e longo prazo, episódica e semântica, consolidação e esquecimento",
+  "type": "module",
+  "scripts": {
+    "simular": "tsx memory.ts simular",
+    "perguntar": "tsx memory.ts perguntar",
+    "mostrar": "tsx memory.ts mostrar",
+    "pontuar": "tsx memory.ts pontuar",
+    "esquecer": "tsx memory.ts esquecer",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

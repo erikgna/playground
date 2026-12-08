@@ -1,0 +1,22 @@
+{
+  "name": "03-tool-design",
+  "version": "1.0.0",
+  "description": "Lição 3 do roadmap de AI Agents: design de ferramentas (nome, descrição, schema, erros) e os 6 tipos de ferramenta",
+  "type": "module",
+  "scripts": {
+    "ferramentas": "tsx tools.ts ferramentas",
+    "selecao": "tsx tools.ts selecao",
+    "erros": "tsx tools.ts erros",
+    "agente": "tsx tools.ts agente",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

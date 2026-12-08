@@ -1,6 +1,6 @@
 # 15. Documentos e multimodal: PDF e imagem
 
-Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [14](14-security.md), principalmente o [2](02-prompting-structured-output.md) (saída estruturada), o [4](04-embeddings-rag.md) (RAG), o [8](08-evals-safety.md) (evals) e o [9](09-production.md) (custo e Batch API). Código do tópico: [`15-docs/docs.ts`](15-docs/docs.ts)
+Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [14](14-security.md), principalmente o [2](02-prompting-structured-output.md) (saída estruturada), o [4](04-embeddings-rag.md) (RAG), o [8](08-evals-safety.md) (evals) e o 9 (custo e Batch API; ainda não escrito). Código do tópico: [`15-docs/docs.ts`](15-docs/docs.ts)
 
 ## A ideia em uma frase
 

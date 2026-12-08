@@ -1,6 +1,6 @@
 # 14. Segurança de agentes: conter o que o agente pode fazer
 
-Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [13](13-reasoning.md), principalmente o [6](06-agents.md) (agentes), o [8](08-evals-safety.md) (seção de prompt injection) e o [11](11-shipping.md) (aprovação humana). Código do tópico: [`14-security/security.ts`](14-security/security.ts)
+Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [13](13-reasoning.md), principalmente o [6](06-agents.md) (agentes), o [8](08-evals-safety.md) (seção de prompt injection) e a aprovação humana (lição [7](../ai-agents/07-harness.md) do AI Agents). Código do tópico: [`14-security/security.ts`](14-security/security.ts)
 
 ## A ideia em uma frase
 

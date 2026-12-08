@@ -1,0 +1,25 @@
+{
+  "name": "07-harness",
+  "version": "1.0.0",
+  "description": "Lição 7 do roadmap de AI Agents: harness engineering, um mini-LangGraph com checkpoint e o Tool Runner do SDK por dentro",
+  "type": "module",
+  "scripts": {
+    "desenhar": "tsx harness.ts desenhar",
+    "grafo": "tsx harness.ts grafo",
+    "retomar": "tsx harness.ts retomar",
+    "estado": "tsx harness.ts estado",
+    "runner": "tsx harness.ts runner",
+    "espiar": "tsx harness.ts espiar",
+    "simular": "tsx harness.ts simular",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

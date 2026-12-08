@@ -2,6 +2,8 @@
 
 Source: [roadmap.sh/ai-agents](https://roadmap.sh/ai-agents), copied on 2026-11-26 (roadmap last updated 2026-11-21).
 
+Lessons and POCs for this roadmap: [ai-agents/](ai-agents/ai-agents-roadmap.md).
+
 Topics are listed in the order the roadmap shows them. Names are as they appear there, with spelling typos fixed. Items marked *(L1–8)* overlap with a lesson you already did in the AI Engineer plan, so treat them as review.
 
 ---

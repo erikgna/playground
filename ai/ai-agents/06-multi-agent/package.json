@@ -1,0 +1,22 @@
+{
+  "name": "06-multi-agent",
+  "version": "1.0.0",
+  "description": "Lição 6 do roadmap de AI Agents: supervisor com subagentes, telefone sem fio e handoff",
+  "type": "module",
+  "scripts": {
+    "unico": "tsx multi.ts unico",
+    "supervisor": "tsx multi.ts supervisor",
+    "comparar": "tsx multi.ts comparar",
+    "handoff": "tsx multi.ts handoff",
+    "corpus": "tsx multi.ts corpus",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

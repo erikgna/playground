@@ -1,0 +1,22 @@
+{
+  "name": "01-react",
+  "version": "1.0.0",
+  "description": "Lição 1 do roadmap de AI Agents: ReAct escrito à mão (parser de texto) vs tool use nativo, e o retry do SDK por dentro",
+  "type": "module",
+  "scripts": {
+    "texto": "tsx react.ts texto",
+    "nativo": "tsx react.ts nativo",
+    "comparar": "tsx react.ts comparar",
+    "parser": "tsx react.ts parser",
+    "retry": "tsx react.ts retry",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
