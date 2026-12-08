@@ -1,0 +1,20 @@
+{
+  "name": "14-security",
+  "version": "1.0.0",
+  "description": "Tópico 14 do roadmap de AI Engineer: segurança de agentes, lethal trifecta, PII e sandbox",
+  "type": "module",
+  "scripts": {
+    "ataque": "tsx security.ts ataque",
+    "pii": "tsx security.ts pii",
+    "sandbox": "tsx security.ts sandbox",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

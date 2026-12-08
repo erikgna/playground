@@ -1,0 +1,26 @@
+{
+  "name": "15-docs",
+  "version": "1.0.0",
+  "description": "Tópico 15 do roadmap de AI Engineer: documentos e multimodal (PDF, imagem, citações, extração em lote)",
+  "type": "module",
+  "scripts": {
+    "gerar": "tsx docs.ts gerar",
+    "extrair": "tsx docs.ts extrair",
+    "imagem": "tsx docs.ts imagem",
+    "citar": "tsx docs.ts citar",
+    "lote": "tsx docs.ts lote",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.35.5",
+    "unpdf": "^2.2.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

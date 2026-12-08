@@ -1,0 +1,22 @@
+{
+  "name": "13-reasoning",
+  "version": "1.0.0",
+  "description": "Tópico 13 do roadmap de AI Engineer: modelos de raciocínio, effort, thinking ligado e desligado, thinking com ferramentas",
+  "type": "module",
+  "scripts": {
+    "ver": "tsx reasoning.ts ver",
+    "esforco": "tsx reasoning.ts esforco",
+    "desligado": "tsx reasoning.ts desligado",
+    "ferramentas": "tsx reasoning.ts ferramentas",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
