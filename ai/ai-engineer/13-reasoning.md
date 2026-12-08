@@ -1,6 +1,6 @@
 # 13. Modelos de raciocínio: pensar antes de responder
 
-Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [12](12-workflows.md), principalmente o [2](02-prompting-structured-output.md) (seção 2.3, effort), o [9](09-production.md) (custo e latência) e o [8](08-evals-safety.md) (evals). Código do tópico: [`13-reasoning/reasoning.ts`](13-reasoning/reasoning.ts)
+Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [12](12-workflows.md), principalmente o [2](02-prompting-structured-output.md) (seção 2.3, effort), o 9 (custo e latência; ainda não escrito) e o [8](08-evals-safety.md) (evals). Código do tópico: [`13-reasoning/reasoning.ts`](13-reasoning/reasoning.ts)
 
 ## A ideia em uma frase
 

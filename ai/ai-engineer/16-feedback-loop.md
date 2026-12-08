@@ -1,6 +1,6 @@
 # 16. O ciclo de feedback em produção
 
-Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [15](15-documents.md), principalmente o [8](08-evals-safety.md) (evals e tracing), o [9](09-production.md) (custo, latência e escolha de modelo) e o [13](13-reasoning.md) (effort como parâmetro da versão). Código do tópico: [`16-feedback/feedback.ts`](16-feedback/feedback.ts)
+Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [15](15-documents.md), principalmente o [8](08-evals-safety.md) (evals e tracing), o 9 (custo, latência e escolha de modelo; ainda não escrito) e o [13](13-reasoning.md) (effort como parâmetro da versão). Código do tópico: [`16-feedback/feedback.ts`](16-feedback/feedback.ts)
 
 ## A ideia em uma frase
 

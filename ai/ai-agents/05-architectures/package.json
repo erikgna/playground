@@ -1,0 +1,25 @@
+{
+  "name": "05-architectures",
+  "version": "1.0.0",
+  "description": "Lição 5 do roadmap de AI Agents: RAG agente, ReAct, planner-executor, DAG e autocrítica (Reflexion)",
+  "type": "module",
+  "scripts": {
+    "rag": "tsx arch.ts rag",
+    "react": "tsx arch.ts react",
+    "plano": "tsx arch.ts plano",
+    "dag": "tsx arch.ts dag",
+    "ondas": "tsx arch.ts ondas",
+    "comparar": "tsx arch.ts comparar",
+    "refletir": "tsx arch.ts refletir",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

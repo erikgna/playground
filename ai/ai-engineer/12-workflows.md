@@ -1,6 +1,6 @@
 # 12. Padrões de workflow: o código decide os passos
 
-Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [11](11-shipping.md), principalmente o [2](02-prompting-structured-output.md) (structured output), o [6](06-agents.md) (agentes) e o [8](08-evals-safety.md) (evals). Código do tópico: [`12-workflows/workflows.ts`](12-workflows/workflows.ts)
+Pré-requisitos: tópicos [1](01-how-llms-behave.md) a [8](08-evals-safety.md), principalmente o [2](02-prompting-structured-output.md) (structured output), o [6](06-agents.md) (agentes) e o [8](08-evals-safety.md) (evals). Código do tópico: [`12-workflows/workflows.ts`](12-workflows/workflows.ts)
 
 ## A ideia em uma frase
 
@@ -71,7 +71,7 @@ Um passo classifica a entrada, e o código manda para um caminho especializado. 
 | O modelo pode misturar regras de assuntos diferentes | O modelo só vê as regras que se aplicam |
 | Mexer na regra de frete pode piorar respostas de troca | Cada caminho é testado e ajustado separado |
 
-O tópico 9 usou routing para **escolher o modelo** (barato ou forte). Aqui é para **escolher o prompt e o contexto**. Dá para fazer os dois ao mesmo tempo.
+Routing também serve para **escolher o modelo** (barato ou forte; tema do tópico 9, ainda não escrito). Aqui é para **escolher o prompt e o contexto**. Dá para fazer os dois ao mesmo tempo.
 
 O caminho `"outro"` é obrigatório: quando o classificador não reconhece o assunto, o workflow **não inventa**, encaminha para um humano.
 

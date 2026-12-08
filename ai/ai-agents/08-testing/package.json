@@ -1,0 +1,23 @@
+{
+  "name": "08-testing",
+  "version": "1.0.0",
+  "description": "Lição 8 do roadmap de AI Agents: testes de unidade e integração com modelo falso, métricas pass^k e revisão humana",
+  "type": "module",
+  "scripts": {
+    "test": "tsx --test-reporter=spec testing.ts testes",
+    "metricas": "tsx testing.ts metricas",
+    "juiz": "tsx testing.ts juiz",
+    "revisar": "tsx testing.ts revisar",
+    "concordancia": "tsx testing.ts concordancia",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

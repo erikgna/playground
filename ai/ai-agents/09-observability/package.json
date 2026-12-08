@@ -1,0 +1,26 @@
+{
+  "name": "09-observability",
+  "version": "1.0.0",
+  "description": "Lição 9 do roadmap de AI Agents: tracing à mão no formato OpenTelemetry GenAI, logs estruturados, OTLP e o OpenTelemetry do SDK",
+  "type": "module",
+  "scripts": {
+    "demo": "tsx obs.ts demo",
+    "agente": "tsx obs.ts agente",
+    "ver": "tsx obs.ts ver",
+    "logs": "tsx obs.ts logs",
+    "otlp": "tsx obs.ts otlp",
+    "sdk": "tsx obs.ts sdk",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/sdk-trace-base": "^2.12.1",
+    "@opentelemetry/sdk-trace-node": "^2.12.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

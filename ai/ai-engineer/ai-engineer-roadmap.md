@@ -73,7 +73,7 @@ The method is one project built in stages, where each stage teaches the next con
 - [ ] Prompt caching: stable prefix first, verifying cache hits, silent invalidators
 - [ ] Choosing the model per task (cheap model to classify/route, strong model to reason)
 - [ ] Token budgets per request, per task, and per user
-- [ ] Retries with backoff for transient errors (429/529/5xx), fallback model
+- [ ] Fallback model (how the SDK already retries 429/529/5xx with backoff is in [AI Agents lesson 1](../ai-agents/01-react.md))
 - [ ] Batch API for work nobody is waiting on
 
 **Build:** add caching, model routing, a per-user budget and a fallback model to the app; compare cost and latency before and after.
@@ -89,11 +89,11 @@ The method is one project built in stages, where each stage teaches the next con
 
 ## 11. Shipping the Feature
 - [ ] Streaming to a web UI with Server-Sent Events (reconnection, replay)
-- [ ] Human-in-the-loop: approving dangerous tool calls before they run
-- [ ] Durable execution: saving state per step, resuming after a crash, idempotency
 - [ ] Cancelling a run mid-stream
 
-**Build:** put the agent behind an HTTP server with a web page: streaming, approval for destructive tools, cancel, and resume after a restart.
+Human-in-the-loop approval and durable execution (checkpoints, resuming after a crash, idempotency) are in [AI Agents lesson 7](../ai-agents/07-harness.md).
+
+**Build:** put the agent behind an HTTP server with a web page: streaming and cancel. Reuse the lesson 7 graph for approval and resume.
 
 ## 12. Workflow Patterns
 - [ ] Workflow vs agent: who decides the next step, and why most features are workflows
@@ -168,10 +168,9 @@ The method is one project built in stages, where each stage teaches the next con
 ## 19. Prompting & Sampling Gaps
 - [ ] Prompt anatomy: input format (how you lay out the input the model reads)
 - [ ] Zero-shot vs few-shot
-- [ ] ReAct prompting (reason → act → observe as a prompt pattern)
 - [ ] Top-K and repetition penalties (the sampling parameters lesson 1 skipped)
 - [ ] Prompt caching: stable prefix first, checking cache hits
-- [ ] Harness engineering and inference engineering: what those terms mean
+- [ ] Inference engineering: what the term means (ReAct prompting and harness engineering are in [AI Agents lessons 1 and 7](../ai-agents/ai-agents-roadmap.md))
 
 **Build:** add prompt caching to the chat app's system prompt and tools, and measure cached vs uncached cost and latency.
 
@@ -190,17 +189,18 @@ The method is one project built in stages, where each stage teaches the next con
 - [ ] Context vs prompt engineering, and what a context layer is
 - [ ] Context sources and state & historical context
 - [ ] Long-context processing
-- [ ] Context isolation and multi-agent context sharing
 - [ ] Context evaluation and context security
 - [ ] Tools & context warehouses: modus, DataHub, Atlan, PostHog (know what they are)
+
+Context isolation and multi-agent context sharing are in [AI Agents lesson 6](../ai-agents/06-multi-agent.md).
 
 **Build:** measure the app's answer quality as you add sources to its context, and find the point where more context makes it worse.
 
 ## 22. Agents & MCP in Depth
 - [ ] Agent use cases: where an agent pays off over a fixed workflow
-- [ ] ReAct as an agent pattern
-- [ ] Multi-agent systems: when splitting work pays off
-- [ ] Agent SDKs: Claude Agent SDK, OpenAI AgentKit & Agents SDK, Google ADK, Vertex AI Agent Builder
+- [ ] Agent SDKs: OpenAI AgentKit & Agents SDK, Google ADK, Vertex AI Agent Builder (the framework map and Claude Agent SDK are in [AI Agents lesson 7](../ai-agents/07-harness.md))
+
+ReAct is in [AI Agents lesson 1](../ai-agents/01-react.md) and multi-agent systems in [lesson 6](../ai-agents/06-multi-agent.md).
 - [ ] MCP data layer vs transport layer
 - [ ] Building an MCP client (lesson 7 built only a server), connecting to local and remote servers
 
@@ -208,23 +208,21 @@ The method is one project built in stages, where each stage teaches the next con
 
 ## 23. AI Safety & Ethics
 - [ ] Security and privacy concerns (what the model sees, logs, data retention)
-- [ ] Bias and fairness
-- [ ] Content moderation APIs
 - [ ] Adding end-user IDs to requests
-- [ ] Adversarial testing and robust prompt engineering
 - [ ] Knowing your customers and use cases
 - [ ] Constraining inputs and outputs
 
-**Build:** add input/output moderation and end-user IDs to the app, and write an adversarial test set to go with your evals.
+Bias testing, output moderation and red teaming (adversarial testing) are in [AI Agents lesson 10](../ai-agents/10-guardrails.md).
+
+**Build:** add end-user IDs to the app's requests and constrain its inputs and outputs.
 
 ## 24. Evaluation & Observability Tools
-- [ ] LLM observability: tracing and logging, cost and latency monitoring, production monitoring
-- [ ] Observability tools: Langfuse, LangSmith, Helicone, Arize AI
-- [ ] Evaluation types: deterministic, model-based, human evals
-- [ ] Evaluation metrics
-- [ ] Evaluation tools: DeepEval, RAGAS
+- [ ] Observability tools: Arize AI
+- [ ] Evaluation tools: run DeepEval or RAGAS for real
 
-**Build:** send your lesson 8 traces to Langfuse, and rerun the RAG evals with RAGAS or DeepEval to compare them with your own.
+Tracing, structured logs, OpenTelemetry and the tool map (Langfuse, LangSmith, Helicone, OpenLLMetry) are in [AI Agents lesson 9](../ai-agents/09-observability.md). Evaluation types, metrics (pass@k, pass^k, latency) and judge vs human review are in [AI Agents lesson 8](../ai-agents/08-testing.md).
+
+**Build:** send your traces to Langfuse over OTLP (AI Agents lesson 9), and rerun the RAG evals with RAGAS or DeepEval to compare them with your own.
 
 ## 25. Multimodal AI
 - [ ] Use cases: image understanding, image generation, video understanding, audio processing
@@ -251,9 +249,9 @@ The method is one project built in stages, where each stage teaches the next con
 
 Other roadmap.sh roadmaps, in the order to follow them. Each file has the full topic list, so you don't need to go back to the site:
 
-1. [AI Agents](roadmap-1-ai-agents.md)
-2. [Prompt & Context Engineering](roadmap-2-prompt-context-engineering.md)
-3. [Claude Code & Vibe Coding](roadmap-3-claude-code-vibe-coding.md)
-4. [AI Red Teaming](roadmap-4-ai-red-teaming.md), if security interests you
-5. [Inference Engineering & Forward Deployed Engineer](roadmap-5-inference-fde.md), only if you want to serve models yourself or work embedded with clients
-6. [Machine Learning, MLOps & AI and Data Scientist](roadmap-6-ml-mlops-data-science.md), only if you want to train models (a different career track)
+1. [AI Agents](../roadmap-1-ai-agents.md)
+2. [Prompt & Context Engineering](../roadmap-2-prompt-context-engineering.md)
+3. [Claude Code & Vibe Coding](../roadmap-3-claude-code-vibe-coding.md)
+4. [AI Red Teaming](../roadmap-4-ai-red-teaming.md), if security interests you
+5. [Inference Engineering & Forward Deployed Engineer](../roadmap-5-inference-fde.md), only if you want to serve models yourself or work embedded with clients
+6. [Machine Learning, MLOps & AI and Data Scientist](../roadmap-6-ml-mlops-data-science.md), only if you want to train models (a different career track)
