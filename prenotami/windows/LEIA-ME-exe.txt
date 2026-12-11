@@ -1,0 +1,63 @@
+ASSISTENTE DO PASSAPORTE ITALIANO
+==================================
+
+O assistente fica ligado no computador e, todo dia às 18h, 19h e 20h, tenta
+abrir uma vaga de passaporte no Prenot@mi (Guichê de Florianópolis).
+Quando consegue, ele TOCA UM ALARME e mostra o site na tela.
+Aí é com você: terminar a reserva.
+
+
+INSTALAR (só uma vez)
+---------------------
+1. Coloque o arquivo "AgendarPassaporte.exe" na pasta Documentos.
+2. Dê dois cliques nele.
+   Se aparecer "O Windows protegeu o computador", clique em
+   "Mais informações" > "Executar assim mesmo".
+3. Na primeira vez ele pergunta se deve iniciar sozinho quando o
+   computador ligar: digite s e aperte Enter.
+4. Na Área de Trabalho aparecem dois ícones:
+   - "Testar Sons do Passaporte": toca todos os avisos (teste o volume).
+   - "Agendar Passaporte": liga o assistente.
+
+
+USAR NO DIA A DIA
+-----------------
+1. Dê dois cliques em "Agendar Passaporte" (ou ele abre sozinho ao
+   ligar o computador). Demora uns segundos para abrir.
+2. Abre uma janela preta com texto. NÃO FECHE essa janela. Pode minimizar.
+3. Abre também o navegador no site Prenot@mi. Faça o login nele.
+   (Use sempre ESTE navegador para o Prenot@mi.)
+4. Deixe o computador ligado, NA TOMADA, com o som ligado.
+
+Às 17h45, 18h45 e 19h45 ele confere se o login ainda vale.
+Se a voz pedir "faça o login", entre de novo no site.
+
+
+QUANDO TOCAR "VAGA ABERTA! TERMINE A RESERVA AGORA!"
+----------------------------------------------------
+1. Vá rápido para o computador. O site já estará na tela.
+2. Preencha o que pedir e confirme a reserva.
+   O site manda um CÓDIGO POR E-MAIL: deixe o e-mail aberto no celular.
+3. Para parar o alarme: clique na janela preta e aperte Enter.
+4. Ela pergunta "Conseguiu reservar? (s/n)".
+   Digite s e Enter se conseguiu (o assistente desliga).
+   Digite n e Enter se não conseguiu (ele continua tentando).
+
+
+LEVAR NO DIA DO ATENDIMENTO
+---------------------------
+- 1 foto colorida recente, fundo branco, 40 x 33 mm
+- Documento de identidade + cópia (RG, CNH, passaporte...)
+- Passaporte italiano antigo + cópia das 5 primeiras páginas
+- Comprovante de residência dos últimos 3 meses, no seu nome
+- Taxa: R$ 688,00, paga no dia por PIX
+(Confira a lista atualizada no site do Consulado de Curitiba.)
+
+Endereço: Guichê Consular - Corporate Park, Rod. SC-401, 8.600,
+Santo Antônio de Lisboa, Florianópolis. O passaporte fica pronto
+lá mesmo, mais ou menos 1 mês depois.
+
+
+ALGUM PROBLEMA?
+---------------
+Tire uma foto da janela preta e mande para quem instalou.

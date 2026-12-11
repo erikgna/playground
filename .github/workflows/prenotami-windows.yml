@@ -1,0 +1,45 @@
+# Gera AgendarPassaporte.exe (Windows) a partir de prenotami/agendar_passaporte.py.
+# PyInstaller não faz build cruzado: precisa de um runner Windows.
+name: prenotami-windows-exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - prenotami/agendar_passaporte.py
+      - prenotami/windows/LEIA-ME-exe.txt
+      - .github/workflows/prenotami-windows.yml
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: prenotami
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: pip install "playwright>=1.47" pyinstaller
+      - name: Gerar o .exe
+        # Usa o Chrome/Edge do PC (channel=chrome/msedge): não precisa embutir o Chromium do Playwright,
+        # só o driver, que o hook do PyInstaller já coleta.
+        run: pyinstaller --onefile --console --name AgendarPassaporte agendar_passaporte.py
+      - name: Teste rápido (o .exe abre e carrega o Playwright)
+        shell: pwsh
+        run: |
+          .\dist\AgendarPassaporte.exe --help
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Montar pacote
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pacote | Out-Null
+          Copy-Item dist\AgendarPassaporte.exe pacote\
+          Copy-Item windows\LEIA-ME-exe.txt pacote\LEIA-ME.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgendarPassaporte-windows
+          path: prenotami/pacote/

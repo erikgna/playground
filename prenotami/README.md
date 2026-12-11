@@ -29,6 +29,23 @@ As diferenças no Windows:
 
 Os arquivos ficam em `windows/`. O `agendar_passaporte.py` é o mesmo do Mac.
 
+## Alternativa: um único .exe (sem instalar nada)
+
+O GitHub Actions gera `AgendarPassaporte.exe` num runner Windows. O PyInstaller não faz build cruzado a partir do Mac.
+O workflow fica em `.github/workflows/prenotami-windows.yml` e roda a cada push que muda o script, ou pela aba Actions ("Run workflow").
+
+```sh
+gh workflow run prenotami-windows-exe
+gh run watch                                   # espera terminar
+gh run download -n AgendarPassaporte-windows -D dist/exe
+```
+
+Saem `AgendarPassaporte.exe` (dezenas de MB: leva o Node do Playwright) e `LEIA-ME.txt`. Mande os dois para ele.
+- Usa o Chrome ou o Edge do próprio PC. O Chromium do Playwright não vai junto.
+- Na primeira execução, cria os atalhos na Área de Trabalho e pergunta sobre o início automático.
+- `historico.log` e `snapshots/` ficam ao lado do .exe. O perfil do navegador fica em `%LOCALAPPDATA%\AgendarPassaporte`.
+- O .exe não é assinado. O SmartScreen avisa: "Mais informações" > "Executar assim mesmo".
+
 ## Primeira vez (Mac)
 
 1. Tenha o Google Chrome instalado. O `uv` já está instalado neste Mac.

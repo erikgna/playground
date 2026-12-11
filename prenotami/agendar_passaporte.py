@@ -40,7 +40,9 @@ from playwright.sync_api import Error as PWError
 from playwright.sync_api import TimeoutError as PWTimeout
 
 BASE = "https://prenotami.esteri.it"
-AQUI = Path(__file__).resolve().parent
+# Empacotado como .exe (PyInstaller): arquivos ficam ao lado do .exe, não na pasta temporária
+CONGELADO = getattr(sys, "frozen", False)
+AQUI = Path(sys.executable).resolve().parent if CONGELADO else Path(__file__).resolve().parent
 # No Windows o perfil fica fora de Documentos/Área de Trabalho (que o OneDrive costuma sincronizar)
 PERFIL = (Path(os.environ["LOCALAPPDATA"]) / "AgendarPassaporte" / "perfil-chrome"
           if sys.platform == "win32" and os.environ.get("LOCALAPPDATA") else AQUI / "perfil-chrome")
@@ -776,5 +778,43 @@ def main() -> None:
         nav.fechar()
 
 
+def configurar_exe() -> None:
+    """Só no .exe, na primeira vez: atalho na Área de Trabalho e, se quiser, início automático."""
+    marca = PERFIL.parent / "atalhos-criados"
+    if marca.exists():
+        return
+    exe = sys.executable
+    ps = (
+        "$ws=New-Object -ComObject WScript.Shell;"
+        "function A($d,$e,$a){$l=$ws.CreateShortcut($d);$l.TargetPath=$env:EXE;$l.Arguments=$a;"
+        "$l.WorkingDirectory=(Split-Path $env:EXE);$l.WindowStyle=$e;$l.Save()};"
+        "$m=[Environment]::GetFolderPath('Desktop');"
+        "A ($m+'\\Agendar Passaporte.lnk') 1 '';"
+        "A ($m+'\\Testar Sons do Passaporte.lnk') 1 '--testar-sons';"
+        "if($env:AUTO -eq '1'){A ([Environment]::GetFolderPath('Startup')+'\\Agendar Passaporte.lnk') 7 ''}"
+    )
+    r = input("Iniciar o assistente sozinho quando o computador ligar? (s/n) ").strip().lower()
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], check=False,
+                   env={**os.environ, "EXE": exe, "AUTO": "1" if r.startswith("s") else "0"})
+    print("Atalhos 'Agendar Passaporte' e 'Testar Sons do Passaporte' criados na Área de Trabalho.")
+    marca.parent.mkdir(parents=True, exist_ok=True)
+    marca.touch()
+
+
 if __name__ == "__main__":
-    main()
+    if not (CONGELADO and WINDOWS):
+        main()
+    else:
+        # .exe com dois cliques: a janela não pode sumir sem a pessoa ler o que aconteceu
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleTitleW("Assistente do Passaporte - NAO FECHE ESTA JANELA (pode minimizar)")
+        try:
+            if len(sys.argv) == 1:
+                configurar_exe()
+            main()
+        except KeyboardInterrupt:
+            pass
+        except Exception as e:
+            log(f"ERRO: {type(e).__name__}: {e}")
+            print("\nTire uma foto desta tela e mande para quem instalou.")
+        input("\nO assistente parou. Aperte Enter para fechar.")
