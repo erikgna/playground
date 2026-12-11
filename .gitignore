@@ -4,3 +4,4 @@ node_modules/
 *.tfstate.*
 plan.bin
 edicula
+.env

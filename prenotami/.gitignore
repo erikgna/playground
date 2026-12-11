@@ -1,0 +1,5 @@
+perfil-chrome/
+snapshots/
+historico.log
+__pycache__/
+dist/
